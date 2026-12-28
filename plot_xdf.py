@@ -1,4 +1,4 @@
-"""Plot EEG from a LabRecorder .xdf (pyxdf + MNE) with named game markers.
+"""Plot EEG from a LabRecorder .xdf (pyxdf + MNE) with two-digit game marker codes.
 
 Usage:
   python plot_xdf.py path/to/recording.xdf
@@ -14,14 +14,6 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "scripts"))
 from convert_xdf_to_eeg import load_xdf_as_raw  # noqa: E402
-from marker_labels import marker_name  # noqa: E402
-
-
-def name_markers(raw) -> Counter:
-    """Show marker names in the plot; the XDF keeps its numeric codes."""
-    codes = set(raw.annotations.description)
-    raw.annotations.rename({str(c): marker_name(c) for c in codes if marker_name(c)})
-    return Counter(str(d) for d in raw.annotations.description)
 
 
 def main() -> None:
@@ -31,9 +23,9 @@ def main() -> None:
     args = parser.parse_args()
 
     raw = load_xdf_as_raw(args.xdf_file, args.eeg_name)
-    counts = name_markers(raw)
-    for name, count in sorted(counts.items()):
-        print(f"[plot] {name}: {count}")
+    counts = Counter(str(d) for d in raw.annotations.description)
+    for code, count in sorted(counts.items()):
+        print(f"[plot] {code}: {count}")
     if not counts:
         print("[plot] WARNING: no game markers in this file.")
     # Only changes what you see, the XDF stays as is. No reference on this amp, so take out the

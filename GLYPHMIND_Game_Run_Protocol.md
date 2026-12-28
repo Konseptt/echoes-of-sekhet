@@ -41,8 +41,9 @@ In the export, a full two-block session has **140 rows** (70 per block). Use `tr
 1. **Block order:** `1-BACK -> 3-BACK` or `3-BACK -> 1-BACK` per counterbalancing.
 2. **Participant ID:** deidentified ID only.
 3. **Session:** click `1`, `2`, or `3` (stored in the export as `"1"`, `"2"`, or `"3"`).
-4. **Stimulation:** ANODAL, CATHODAL, or SHAM. Stored as `anodal`, `cathodal`, or `sham`. Confirm the lit button matches randomization (default is anodal).
-5. Click **READY FOR PARTICIPANT**. The participant screen shows ID and session only.
+4. **Stimulation:** ANODAL, CATHODAL, or SHAM. Stored as `anodal`, `cathodal`, or `sham`. Nothing is preselected. Check the lit button against the randomization list.
+5. **EEG:** with **SEND LSL MARKERS** on, the game stays locked until it shows **EEG VERIFIED**. For a session without EEG, switch it off.
+6. Click **READY FOR PARTICIPANT**. The participant screen shows ID and session only.
 
 ## 4. What to tell the participant
 
@@ -126,6 +127,7 @@ Follow IRB protocol for tDCS removal, scheduling, debrief, and filing. Move the 
 | Box glyphs | Confirm `fonts/` folder; reload |
 | Export fails | Confirm `lib/xlsx.full.min.js`; do not close browser until download finishes |
 | Reload mid-session | Download recovered data from the banner, stop the XDF, and start a new session in a new XDF file. Record the interruption in study notes. |
+| **EEG NOT VERIFIED** or **EEG STOPPED** | The message names the part that failed. Fix it, then press Resume. See the [EEG protocol](./EEG_LabRecorder_Run_Protocol.md#if-something-fails) |
 | Confused participant | Pause; restate 1-back vs 3-back and left vs right click |
 
 ## 9. Shipped behavior (staff reference)

@@ -58,6 +58,8 @@ assert compactor.parse_marker_fields("01")["code"] == 1
 assert compactor.marker_label_for_code(10) == "STIM_ONSET"
 assert compactor.xdf_sample_value(np.asarray(["10"])) == "10"
 assert converter.marker_sample_text(np.asarray(["10"])) == "10"
+assert converter.marker_sample_text(["1:SESSION_START:b1"]) == "01"
+assert converter.marker_sample_text(["10:STIM_ONSET:b1:t2:n1:scored"]) == "10"
 assert bridge.csv_safe_identifier("@SUM(1,1)") == "'@SUM(1,1)"
 assert bridge.csv_safe_identifier(0) == "0"
 
@@ -142,8 +144,8 @@ class MarkerStream(Stream):
 viewer.resolve_streams = lambda **_: [MarkerStream("wanted markers"), matched]
 viewer.StreamInlet = lambda stream, **_: stream
 assert viewer.resolve_eeg("wanted", "EEG", 0.1) is matched
-assert viewer.marker_name("01") == viewer.marker_name(1) == "SESSION_START"
-assert viewer.marker_name("99") == ""
+assert labels.marker_name("01") == labels.marker_name(1) == "SESSION_START"
+assert labels.marker_name("99") == ""
 game_codes = re.search(r"const MARKER_CODES = \{(.*?)\};", (ROOT.parent / "index.html").read_text(encoding="utf-8"), re.S)
 assert {f"{int(code):02d}": name for name, code in re.findall(r"(\w+): (\d+)", game_codes.group(1))} == labels.MARKER_LABELS
 try:
@@ -224,7 +226,7 @@ with tempfile.TemporaryDirectory() as temp_dir:
     assert raw.ch_names == ["Cz", "Fz", "ECG"]
     assert raw.get_channel_types() == ["eeg", "eeg", "ecg"]
     assert raw.annotations.description.tolist() == ["10"], raw.annotations.description.tolist()
-    assert plotter.name_markers(raw) == {"STIM_ONSET": 1}
+    assert list(raw.annotations.description) == ["10"]
     unlabeled_eeg = {
         **eeg_stream,
         "info": {
@@ -254,10 +256,10 @@ with tempfile.TemporaryDirectory() as temp_dir:
     first.touch()
     assert launcher.next_recording("P003", 2).name.endswith("run-002_eeg.xdf")
     log = Path(temp_dir) / "log.csv"
-    log.write_text("code,pid\n1,P003\n10,P003\n", encoding="utf-8")
-    assert launcher.read_log(log) == ("P003", False)
-    log.write_text("code,pid\n1,P003\n50,P003\n", encoding="utf-8")
-    assert launcher.read_log(log) == ("P003", True)
+    log.write_text("code,pid,session\n1,P003,2\n10,P003,2\n", encoding="utf-8")
+    assert launcher.read_log(log) == ("P003", "2", False)
+    log.write_text("code,pid,session\n1,P003,2\n50,P003,2\n", encoding="utf-8")
+    assert launcher.read_log(log) == ("P003", "2", True)
 for bad in ("", "../x", "a b", "x}{root:C:"):
     try:
         launcher.participant_id(bad)

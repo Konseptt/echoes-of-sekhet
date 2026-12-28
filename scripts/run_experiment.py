@@ -33,11 +33,15 @@ except ImportError:
     raise SystemExit(2)
 
 
+from eeg_watch import MARKER_STREAM, file_size, missing_streams
+
 ROOT = Path(__file__).resolve().parent.parent
 LOG_DIR = ROOT / "logs"
 STUDY_ROOT = Path.home() / "Documents" / "CurrentStudy"  # LabRecorder default
 RCS_PORT = 22345  # LabRecorder remote control
-MARKER_STREAM = "GLYPHMIND_Markers"
+BRIDGE_PORT = 8765  # the game page expects this one
+# Ctrl+C in this window must only reach this script, so it can stop the recording first.
+OWN_GROUP = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
 CONNECTOR_EXE = Path(
     r"C:\Vision\LSL-Apps\BrainVision LSL Connector for actiCHamp\bin\BrainVision-LSL-actiCHamp.exe"
 )
@@ -125,19 +129,19 @@ def start_recording(path: Path, eeg_name: str) -> None:
         f"filename {{root:{STUDY_ROOT}\\}} {{template:{path.relative_to(STUDY_ROOT)}}}",
         "start",
     )
-    # XDF writes stream names at the top of the file, so if both names are in there we are
-    # really recording both. P in "PhD" does not stand for "probably recorded".
-    wanted = {eeg_name, MARKER_STREAM}
-    deadline = time.monotonic() + 15
+    # Both stream names in the file and the file still growing means we are really recording.
+    # P in "PhD" does not stand for "probably recorded".
+    wanted, size = {eeg_name, MARKER_STREAM}, 0
+    deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
-        if path.is_file():
-            with path.open("rb") as stream:
-                head = stream.read(1_000_000)
-            wanted = {name for name in wanted if name.encode() not in head}
-            if not wanted:
+        wanted = missing_streams(path, wanted)
+        if not wanted:
+            if 0 < size < file_size(path):
                 return
+            size = size or file_size(path)
         time.sleep(0.5)
-    raise RuntimeError(f"recording check failed, missing: {', '.join(sorted(wanted))}. Do not start the participant")
+    problem = f"missing: {', '.join(sorted(wanted))}" if wanted else "the file is not growing"
+    raise RuntimeError(f"recording check failed, {problem}. Do not start the participant")
 
 
 def stop_recording() -> bool:
@@ -149,11 +153,12 @@ def stop_recording() -> bool:
     return True
 
 
-def read_log(path: Path) -> tuple[str, bool]:
-    """Participant ID the game sent, and whether SESSION_END (50) has arrived."""
+def read_log(path: Path) -> tuple[str, str, bool]:
+    """Participant ID and session the game sent, and whether SESSION_END (50) has arrived."""
     with path.open(newline="", encoding="utf-8") as stream:
         rows = list(csv.DictReader(stream))
-    return next((r["pid"] for r in rows if r.get("pid")), ""), any(r["code"] == "50" for r in rows)
+    first = next((r for r in rows if r.get("pid")), {})
+    return first.get("pid", ""), first.get("session", ""), any(r["code"] == "50" for r in rows)
 
 
 def port_in_use(port: int) -> bool:
@@ -217,7 +222,6 @@ def main() -> int:
     parser.add_argument("--session", type=session_number, help="Session 1, 2 or 3 (asked if left out)")
     parser.add_argument("--simulate", action="store_true", help="Practice run with fake EEG, no amplifier")
     parser.add_argument("--port", type=int, default=4173, help="Game server port")
-    parser.add_argument("--bridge-port", type=int, default=8765, help="Marker bridge WebSocket port")
     parser.add_argument("--eeg-name", default="", help="Optional substring filter for the EEG LSL stream")
     parser.add_argument("--eeg-timeout", type=float, default=600.0, help="Seconds to wait for an EEG stream")
     parser.add_argument("--labrecorder", type=Path, help="LabRecorder.exe path if it is not under Downloads")
@@ -238,7 +242,7 @@ def main() -> int:
     marker_log = LOG_DIR / f"markers_{datetime.now(timezone.utc):%Y%m%dT%H%M%S_%fZ}.csv"
     LOG_DIR.mkdir(exist_ok=True)
 
-    for port in (args.port, args.bridge_port):
+    for port in (args.port, BRIDGE_PORT):
         if port_in_use(port):
             print(f"[run] port {port} is already in use. Close the earlier run first.", file=sys.stderr)
             return 1
@@ -261,7 +265,7 @@ def main() -> int:
 
     try:
         if args.simulate:
-            simulator = subprocess.Popen([python, str(ROOT / "scripts" / "simulate_eeg_stream.py")], cwd=ROOT)
+            simulator = subprocess.Popen([python, str(ROOT / "scripts" / "simulate_eeg_stream.py")], cwd=ROOT, creationflags=OWN_GROUP)
         else:
             open_app(CONNECTOR_EXE, "BrainVision LSL Connector", "-c", str(CONNECTOR_CONFIG))
             print("[run] in the Connector: select the amplifier, Check Impedances, then Link.", flush=True)
@@ -301,15 +305,21 @@ def main() -> int:
                 "--host",
                 "127.0.0.1",
                 "--port",
-                str(args.bridge_port),
+                str(BRIDGE_PORT),
                 "--log",
                 str(marker_log),
+                "--eeg-name",
+                eeg.name(),
+                "--xdf",
+                str(xdf),
             ],
             cwd=ROOT,
+            creationflags=OWN_GROUP,
         )
         server = subprocess.Popen(
             [sys.executable, "-m", "http.server", str(args.port), "--bind", "127.0.0.1"],
             cwd=ROOT,
+            creationflags=OWN_GROUP,
         )
         time.sleep(1)
         if bridge.poll() is not None:
@@ -331,12 +341,14 @@ def main() -> int:
                 "10",
             ],
             cwd=ROOT,
+            creationflags=OWN_GROUP,
         )
         # Has to be after the bridge or LabRecorder will not see the markers.
         open_app(recorder_exe, "LabRecorder")
         recording = True
         start_recording(xdf, eeg.name())
-        print(f"[run] RECORDING EEG + markers to {xdf}", flush=True)
+        print(f"[run] VERIFIED: EEG and markers are being recorded to {xdf}", flush=True)
+        print("[run] the game stays locked if EEG or the recording stops.", flush=True)
         webbrowser.open(f"http://127.0.0.1:{args.port}/")
         print("[run] game: http://127.0.0.1:{0}/".format(args.port), flush=True)
         print(f"[run] in the game enter participant {participant}, session {session}.", flush=True)
@@ -353,9 +365,13 @@ def main() -> int:
                 raise RuntimeError("game server stopped unexpectedly")
             time.sleep(1)
             known = game_pid
-            game_pid, finished = read_log(marker_log)
-            if game_pid and not known and game_pid != participant:
-                print(f"[run] WARNING: the game says {game_pid}, the EEG file says {participant}.", flush=True)
+            game_pid, game_session, finished = read_log(marker_log)
+            if game_pid and not known and (game_pid, game_session) != (participant, str(session)):
+                print(
+                    f"[run] WARNING: the game says {game_pid} session {game_session}, "
+                    f"the EEG file says {participant} session {session}.\a",
+                    flush=True,
+                )
         time.sleep(2)  # grab a bit of EEG after the last marker, brains don't stop on cue
         save = True
     except KeyboardInterrupt:

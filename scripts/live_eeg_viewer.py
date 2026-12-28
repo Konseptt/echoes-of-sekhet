@@ -35,7 +35,6 @@ except ImportError:
     raise
 
 from ap32_montage import scalp_labels
-from marker_labels import marker_name
 
 MarkerEvent = Tuple[float, str]  # (lsl_time, label)
 
@@ -329,7 +328,7 @@ def main() -> None:
                 label = label.decode("utf-8", errors="replace")
             markers.append((float(ts), str(label)))
             last_marker_display = str(label)
-            print(f">>> [MARKER] {label} {marker_name(label)} (ts={ts:.3f})")
+            print(f">>> [MARKER] {label} (ts={ts:.3f})")
 
     def update(_frame):
         pull_eeg()
@@ -374,8 +373,7 @@ def main() -> None:
             vl = ax.axvline(x, color="#d90429", alpha=0.85, lw=1.8, linestyle="--")
             marker_vlines.append(vl)
 
-            parts = label.split(":")
-            short = marker_name(label) or (f"{parts[1]} ({parts[3]})" if len(parts) >= 4 else label)
+            short = label.split(":")[0]  # two-digit code only
             if len(short) > 20:
                 short = short[:20] + "..."
 

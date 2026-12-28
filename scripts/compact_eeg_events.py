@@ -260,7 +260,7 @@ def load_trials_xlsx(path: Path) -> dict[tuple, dict]:
 
 
 def align_xdf_markers_to_events(markers: list[dict], events: list[dict]) -> None:
-    """Restore metadata only when XDF and workbook event order agrees."""
+    """Restore metadata only when recorded markers and workbook event order agree."""
     task_codes = STIM_CODES | RESP_CODES
     xdf_events = [m for m in markers if m.get("code") in task_codes]
     workbook_events = [
@@ -269,14 +269,14 @@ def align_xdf_markers_to_events(markers: list[dict], events: list[dict]) -> None
     ]
     if len(xdf_events) != len(workbook_events):
         raise ValueError(
-            f"XDF has {len(xdf_events)} task markers; workbook Events has "
+            f"Recording has {len(xdf_events)} task markers; workbook Events has "
             f"{len(workbook_events)}. Cannot align metadata safely."
         )
     fields = ("label", "block", "trial", "nback", "trialType", "pid", "session", "event_index", "discarded")
     for index, (xdf, workbook) in enumerate(zip(xdf_events, workbook_events), start=1):
         if xdf["code"] != workbook["code"]:
             raise ValueError(
-                f"XDF/workbook marker mismatch at task event {index}: "
+                f"Recording/workbook marker mismatch at task event {index}: "
                 f"{xdf['code']} != {workbook['code']}"
             )
         for field in fields:
@@ -513,7 +513,8 @@ def main() -> None:
         raise SystemExit(1)
 
     enrich_from_raw_json(markers)
-    if args.xlsx and args.xdf:
+    # Both sources need the workbook, only it knows which attempts were discarded by a restart.
+    if args.xlsx and (args.xdf or args.markers):
         try:
             align_xdf_markers_to_events(markers, load_events_xlsx(args.xlsx))
         except ValueError as exc:

@@ -6,7 +6,6 @@ Thumbs.db
 .env.*
 .venv/
 .vscode/
-.cursor/
 
 # Local data exports (not for the repo)
 *.xlsx
@@ -24,7 +23,6 @@ __pycache__/
 .venv-eeg/
 
 # Local editor / tooling folders
-.agents/
 .playwright-cli/
 skills-lock.json
 

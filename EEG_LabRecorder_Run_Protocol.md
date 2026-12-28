@@ -129,7 +129,7 @@ opens the Connector with `montage/actichamp_ap32_500hz.json` (500 Hz, AP-32-X2 n
 and waits for you to click **Link**. Then it opens the calibration window, starts the
 LabRecorder recording, checks that both streams are in the file, and opens the live viewer
 and the game. **DOWNLOAD DATA** in the game stops the recording and opens the EEG with
-named markers. `Ctrl+C` ends early and still saves. If the recording check fails, the
+the two-digit marker codes. `Ctrl+C` ends early and still saves. If the recording check fails, the
 launcher says so and stops: do not start the participant.
 
 If more than one EEG stream is visible, add `--eeg-name "stream name"`.
@@ -143,6 +143,8 @@ If more than one EEG stream is visible, add `--eeg-name "stream name"`.
 3. Expect more alpha with eyes closed (1.5x or higher; some people show little)
    and about 5 blinks. The result is saved to `logs/calibration_<time>.json`.
 
+A failed calibration does not lock the game. The researcher decides whether to continue.
+
 The electrode limits come from one lab recording (sub-P002), so review them as
 more recordings arrive. Calibration does not change the EEG or the recording.
 
@@ -153,7 +155,7 @@ To run the pieces by hand instead, start with the marker bridge:
 ```bat
 cd C:\Users\Ranjan\Documents\echoes-of-sekhet
 mkdir logs 2>nul
-.venv-eeg\Scripts\python.exe scripts\lsl_marker_bridge.py --log logs\markers_session01.csv
+.venv-eeg\Scripts\python.exe scripts\lsl_marker_bridge.py --log logs\markers_session01.csv --xdf "C:\path\to\recording.xdf"
 ```
 
 **macOS / Linux:**
@@ -162,8 +164,11 @@ mkdir logs 2>nul
 cd /path/to/echoes-of-sekhet
 source .venv-eeg/bin/activate
 mkdir -p logs
-python3 scripts/lsl_marker_bridge.py --log logs/markers_session01.csv
+python3 scripts/lsl_marker_bridge.py --log logs/markers_session01.csv --xdf "/path/to/recording.xdf"
 ```
+
+`--xdf` is the exact file LabRecorder will write (Step 6). The game stays locked until that file
+holds both streams and grows. `run.bat` fills this in for you.
 
 Choose a new marker-log filename for each session; the bridge refuses to append to an existing log.
 
@@ -250,14 +255,14 @@ Use localhost only. Remote pages cannot talk to the bridge on this machine.
 3. Set Stimulation and Block order.
 4. Leave **SEND LSL MARKERS** on.
 5. Bridge URL: `ws://127.0.0.1:8765`
-6. Status must show connected (green) before you continue.
+6. The status says **EEG NOT VERIFIED** and the button is locked until recording starts (Step 6).
 7. Optional: in Accessibility, leave **PHOTODIODE (STIM + RESP)** on if you also use a light sensor on the bottom-right square.
-8. Click **READY FOR PARTICIPANT**.
+8. After recording starts (Step 6) and the status is green, click the **BEGIN** button.
 
 ### Step 6. Start recording, then start the task
 
 1. In LabRecorder, confirm EEG + `GLYPHMIND_Markers` are still selected.
-2. Click **Record**. Pick a filename with PID, session, and date.
+2. Click **Record**. Use the same file you gave to `--xdf`. The title screen must turn green: **EEG VERIFIED**.
 3. Participant clicks **BEGIN** and finishes the session.
 4. At the end screen, click **DOWNLOAD DATA** (saves the Excel file).
 5. Stop LabRecorder.
@@ -303,6 +308,13 @@ No EEG stream in this XDF. Markers-only recording ...
 ```
 
 then that session has **no EEG samples**. Behavioral Excel and marker timing are still usable; continuous EEG is not. For the next participant, fix BrainVision LSL Connector + LabRecorder stream selection before Record.
+
+**Is it real EEG from a person?** Check all four:
+
+1. The stream is named after the amplifier, for example `actiCHamp 5001 <serial>`. `actiCHamp_Simulated` is fake practice data.
+2. Impedances passed in the Connector before the session. The `.xdf` does not store them.
+3. Blinks show as large slow bumps, strongest at Fp1 and Fp2. This proves someone wore the cap.
+4. Alpha (8-13 Hz) at O1, Oz, and O2 grew with eyes closed in the calibration window. This is the brain signal check. Some people show little alpha.
 
 ### 2. Build a stim + response event table (not EEG)
 
@@ -370,16 +382,20 @@ References: [Brain Products LSL tips](https://www.brainproducts.com/support-reso
 | LSL sample (exactly 2 digits) | Meaning |
 |------|---------|
 | `01` | Session start |
-| `10` | Stim onset (scored) |
-| `11` | Stim onset (observe only) |
-| `20` | Response MATCH |
-| `21` | Response NO MATCH |
+| `10` | Stim onset, answer needed (practice and scored) |
+| `11` | Stim onset, watch only (first N of a block) |
+| `20` | Participant answered MATCH |
+| `21` | Participant answered NO MATCH |
 | `30` / `31` | Block practice / scored start |
 | `40` | Block end |
 | `50` | Session end |
 | `60` / `61` | Pause on / off |
 
-The live viewer, bridge terminal, and `plot_xdf.py` show names (`scripts/marker_labels.py`). Files keep the codes, so ERPLAB and similar tools can use them as numbers.
+- `20` and `21` say what the participant pressed, not whether it was right. Accuracy is `ACC` in the Trials sheet.
+- `10`, `11`, `20`, and `21` are the same in practice and scored blocks. The last `30` or `31` before them tells which one it is.
+- The P001 recording uses an older format with extra text, for example `10:STIM_ONSET:b1:t2:n1:scored`. The plot and converter reduce it to `10`.
+
+The recording, live viewer, bridge terminal, plot, and converted EEG files all use only these two digits, never names. Names appear only in the event tables (Excel Events sheet, marker log, `compact_events.csv`).
 
 LSL marker sample is **exactly two ASCII digits** (for example `10` or `01`). No labels or trial text. Workbook Events records each marker's `eventIndex` from 1; the optional bridge CSV calls it `event_index`. Trial metadata stays in Events. The event compactor joins delivered XDF task markers by order and code, and stops on a mismatch.
 
@@ -391,6 +407,7 @@ Photodiode on screen (if used): long flash = stim, double short flash = response
 
 | Problem | Fix |
 |---------|-----|
+| **EEG NOT VERIFIED** or **EEG STOPPED** | The message names the part that failed: bridge, amplifier data, or LabRecorder. Fix it, then press Resume |
 | Marker status not connected | Bridge not running, or URL not `ws://127.0.0.1:8765` |
 | No `GLYPHMIND_Markers` in LabRecorder | Restart bridge, click Refresh |
 | No EEG stream in LabRecorder | Amp power/USB, start BrainVision LSL Connector, Refresh |
@@ -412,8 +429,8 @@ Photodiode on screen (if used): long flash = stim, double short flash = response
 - [ ] LabRecorder lists **EEG** and **`GLYPHMIND_Markers`** (both selected)
 - [ ] (Optional) `live_eeg_viewer.py` shows scrolling traces
 - [ ] Game at `http://127.0.0.1:4173`
-- [ ] Title screen shows bridge connected
 - [ ] LabRecorder Record started before BEGIN
+- [ ] Title screen shows **EEG VERIFIED**
 - [ ] DOWNLOAD DATA clicked at the end
 - [ ] LabRecorder stopped and `.xdf` saved
 - [ ] `plot_xdf.py` confirms EEG stream present (not markers-only)

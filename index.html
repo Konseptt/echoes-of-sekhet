@@ -2970,14 +2970,14 @@
         />
         <div class="field-label tt-gap-sm">SESSION</div>
         <div class="mode-row session-row">
-          <button class="mode-btn sess-btn on" id="session-1" type="button">1</button>
+          <button class="mode-btn sess-btn" id="session-1" type="button">1</button>
           <button class="mode-btn sess-btn" id="session-2" type="button">2</button>
           <button class="mode-btn sess-btn" id="session-3" type="button">3</button>
         </div>
         <div class="field-label tt-gap-sm">STIMULATION</div>
         <div style="display: flex; gap: 6px; margin-bottom: 4px">
           <button
-            class="button-primary stim-btn on"
+            class="button-primary stim-btn"
             id="stim-anodal"
             style="flex: 1; padding: 8px 4px; font-size: clamp(8px, 1vw, 11px)"
           >
@@ -3014,7 +3014,7 @@
         <div id="eeg-bridge-status" aria-live="polite">
           <div class="eeg-row">
             <span id="eeg-bridge-dot"></span>
-            <span id="eeg-bridge-text">Marker bridge: checking…</span>
+            <span id="eeg-bridge-text">EEG: checking…</span>
           </div>
           <span class="eeg-hint">Photodiode: long flash = stim onset, double flash = response (bottom-right).</span>
         </div>
@@ -5173,8 +5173,14 @@
             accessibilitySubmenu.classList.remove("show");
             return;
           }
+          if (game.phase === "paused" && tutFromPause) {
+            hideTutorial();
+            tutFromPause = false;
+            PAUSE_MENU.classList.add("show");
+            return;
+          }
           if (game.phase === "paused") {
-            resumeGame();
+            requestResume();
             return;
           }
           pauseGame();
@@ -5183,6 +5189,11 @@
       });
       document.addEventListener("keyup", (e) => {
         KEYS[e.code] = false;
+      });
+
+      // Alt+Tab eats the key-up event and the player keeps walking alone like a haunted Roomba.
+      window.addEventListener("blur", () => {
+        for (const code in KEYS) KEYS[code] = false;
       });
 
       let screenshotFrozen = false;
@@ -5681,6 +5692,7 @@
         url: "ws://127.0.0.1:8765",
         connected: false,
         invalidUrl: false,
+        status: null, // last EEG check from the bridge
         reconnectTimer: null,
       };
 
@@ -5692,17 +5704,49 @@
         const dot = $("eeg-bridge-dot");
         const text = $("eeg-bridge-text");
         if (!dot || !text) return;
+        const problem = eegProblem();
+        const begin = $("enter-btn");
+        if (begin && panelTextures) {
+          begin.disabled = !!problem;
+          begin.textContent = problem
+            ? "LOCKED: EEG NOT VERIFIED"
+            : (accessibility.eegmarkers ? "BEGIN " : "BEGIN WITHOUT EEG: ") + GAME.title + " \u2192";
+        }
         if (!accessibility.eegmarkers) {
           dot.className = "off";
-          text.textContent = "LSL markers disabled (photodiode backup only)";
+          text.textContent = "EEG OFF: no markers, no EEG check";
           return;
         }
-        dot.className = eegBridge.connected ? "on" : "";
-        text.textContent = eegBridge.invalidUrl
-          ? "LSL bridge URL must use localhost or loopback"
-          : eegBridge.connected
-          ? "LSL bridge connected"
-          : "LSL bridge offline - run lsl_marker_bridge.py";
+        dot.className = problem ? "" : "on";
+        text.textContent = problem
+          ? "EEG NOT VERIFIED: " + problem
+          : "EEG VERIFIED: data arriving and being recorded";
+      }
+
+      // Why we cannot run right now, or "" when EEG is really being collected.
+      // The bridge checks the amplifier stream and the LabRecorder file every second.
+      function eegProblem() {
+        if (!accessibility.eegmarkers || SHOT_MODE) return "";
+        if (eegBridge.invalidUrl) return "bridge address must be on this computer.";
+        if (!eegBridge.connected) return "marker bridge is not running. Start with run.bat.";
+        const s = eegBridge.status;
+        if (!s || performance.now() - s.at > 4000) return "waiting for the EEG check.";
+        if (!s.eeg) return "no EEG data arriving. Check the amplifier and the Connector.";
+        if (!s.recording) return "LabRecorder is not recording the EEG.";
+        return "";
+      }
+
+      function eegLocked() {
+        const problem = eegProblem();
+        if (problem) alert("Cannot start. EEG not verified: " + problem);
+        return !!problem;
+      }
+
+      // No EEG, no trials: pause mid-block too, otherwise we collect a very expensive video game score.
+      function enforceEeg() {
+        syncEegBridgeStatus();
+        if (alive && game.phase === "corridor" && eegProblem()) pauseGame();
+        else if (game.phase === "paused") syncPauseMenuHint();
       }
 
       function readEegBridgeUrl() {
@@ -5740,6 +5784,7 @@
         eegBridge.invalidUrl = false;
         eegBridge.url = url;
         eegBridge.connected = false;
+        eegBridge.status = null;
         if (eegBridge.ws) {
           try {
             eegBridge.ws.close();
@@ -5760,9 +5805,21 @@
           eegBridge.connected = true;
           syncEegBridgeStatus();
         });
+        ws.addEventListener("message", (e) => {
+          if (eegBridge.ws !== ws) return;
+          try {
+            const msg = JSON.parse(e.data);
+            if (msg.type !== "eeg-status") return;
+            eegBridge.status = { eeg: msg.eeg === true, recording: msg.recording === true, at: performance.now() };
+          } catch (err) {
+            return;
+          }
+          syncEegBridgeStatus();
+        });
         ws.addEventListener("close", () => {
           if (eegBridge.ws !== ws) return;
           eegBridge.connected = false;
+          eegBridge.status = null;
           eegBridge.ws = null;
           syncEegBridgeStatus();
           if (accessibility.eegmarkers) {
@@ -6109,7 +6166,7 @@
       const logger = {
         pid: "",
         sid: "",
-        condition: "anodal",
+        condition: "",
         trials: [],
         sessionStart: 0,
         block: 1,
@@ -6524,6 +6581,7 @@
             : null;
         const prevOrderKey = selectedOrderKey;
         const prevPerfOrigin = sessionPerfOrigin;
+        const prevCondition = logger.condition;
 
         logger.pid = snapshot.pid || "";
         logger.sid = snapshot.sid || "";
@@ -6556,6 +6614,7 @@
           restoreMarkerLog(backup.markerLog);
           applyOrderKey(backup.orderKey);
         } else {
+          logger.condition = prevCondition; // or the next person inherits this one's stimulation
           logger.trials = [];
           restoreMarkerLog([]);
           logger.exported = false;
@@ -6769,6 +6828,11 @@
         const input = $("tt-pid");
         if (input) input.value = "";
         logger.pid = "";
+        // Nothing preselected, so nobody gets the last person's session or stimulation.
+        selectedSession = 0;
+        logger.sid = "";
+        logger.condition = "";
+        document.querySelectorAll(".sess-btn, .stim-btn").forEach((b) => b.classList.remove("on"));
         syncPauseMenuPid();
       }
 
@@ -6796,6 +6860,12 @@
             ? `Practice ${game.N}-back \u00b7 ${PRACTICE_TRIALS} gates \u00b7 Block ${logger.block}`
             : `Currently Block ${logger.block} \u00b7 ${game.N}-back`;
           
+        const problem = alive ? eegProblem() : "";
+        if (problem) {
+          el.innerHTML = `<b>EEG STOPPED</b><br><br>Please call the researcher.<br><br>${problem}`;
+          return;
+        }
+
         el.innerHTML = `<b>${status}</b><br><br>Take a short break. Press <b>Esc</b> to open this menu anytime.<br><br><span style="opacity:0.88;font-size:0.92em">Left click = MATCH &nbsp;·&nbsp; Right click = NO MATCH</span><br><br>Click <b>RESUME</b> when you are ready.`;
       }
 
@@ -6807,7 +6877,7 @@
       $("tt-pid").addEventListener("blur", function () {
         applyPidToInput(this.value);
       });
-      let selectedSession = 1;
+      let selectedSession = 0; // 0 = nobody picked yet
 
       function applySessionNum(num) {
         const n = [1, 2, 3].includes(num) ? num : 1;
@@ -6842,7 +6912,7 @@
         selectedOrderKey = BLOCK_ORDERS[key] ? key : "13";
         selectedOrder = BLOCK_ORDERS[selectedOrderKey];
         selectedN = selectedOrder[0];
-        document.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("on"));
+        document.querySelectorAll('[id^="mode-"]').forEach((b) => b.classList.remove("on"));
         const modeBtn = $("mode-" + selectedOrderKey);
         if (modeBtn) modeBtn.classList.add("on");
         rebuildTutorialSlides();
@@ -6994,6 +7064,15 @@
         releasePointerLockForUI();
       }
 
+      function requestResume() {
+        if (eegProblem()) {
+          PAUSE_MENU.classList.add("show");
+          syncPauseMenuHint();
+          return;
+        }
+        resumeGame();
+      }
+
       function resumeGame() {
         sendEegMarker(MARKER_CODES.PAUSE_OFF);
         accessibilitySubmenu.classList.remove("show");
@@ -7034,6 +7113,9 @@
         clearTimeout(rec.id);
         _safeTimers.delete(rec);
       }
+      function cancelAllSafeTimeouts() {
+        for (const rec of [..._safeTimers]) cancelSafeTimeout(rec);
+      }
       function pauseAllTimers() {
         const now = performance.now();
         for (const rec of _safeTimers) {
@@ -7053,7 +7135,7 @@
           }, rec.remaining);
         }
       }
-      $("pm-resume").addEventListener("click", resumeGame);
+      $("pm-resume").addEventListener("click", requestResume);
       $("pm-restart").addEventListener("click", () => {
         if (game.isTutorialPhase) {
           if (!confirm("Restart tutorial slides?")) return;
@@ -7071,6 +7153,7 @@
               event.discarded = 1;
             }
           }
+          cancelAllSafeTimeouts();
           game.practiceCompleted[logger.block] = false;
           game.resetPracticeStats(logger.block);
           PAUSE_MENU.classList.remove("show");
@@ -7084,6 +7167,7 @@
         const n = logger.getScoredTrials(logger.block).length;
         const restartMsg = `Restart Block ${logger.block} scored run? Drops ${n} scored/warmup rows.`;
         if (n && !confirm(restartMsg)) return;
+        cancelAllSafeTimeouts(); // or the old "block done" timer ends the new block
         for (const event of markerLog) {
           if (event.block === logger.block && event.trialType !== "practice" &&
               [MARKER_CODES.STIM_ONSET, MARKER_CODES.STIM_OBSERVE,
@@ -7128,6 +7212,7 @@
       });
 
       function toTitle() {
+        cancelAllSafeTimeouts();
         corridorResults.classList.remove("show", "cr-after-block1", "cr-final");
         PAUSE_MENU.classList.remove("show");
         alive = false;
@@ -7667,6 +7752,7 @@
         if (!panelTextures) return;
         const fn = agBeginAction;
         if (!fn) return;
+        if (agFadeOnBegin && eegLocked()) return;
         if (agFadeOnBegin) {
           releasePointerLockForUI();
           fdOut(() => {
@@ -8465,7 +8551,8 @@
         tutFromPause = false,
         tutQuizPassed = true;
       function showTutorial(fromTitle) {
-        rebuildTutorialSlides();
+        if (fromTitle) rebuildTutorialSlides();
+        else SLIDES = buildTutorialSlides(game.N).slice(1, -1); // mid-session: only this block's rules
         tutFromTitle = fromTitle;
         tutFromPause = false;
         tutPage = 0;
@@ -8480,9 +8567,10 @@
       function afterTutorialFromPauseIfNeeded() {
         if (!tutFromPause) return;
         tutFromPause = false;
-        if (game.phase === "paused") resumeGame();
+        if (game.phase === "paused") requestResume();
       }
       function finishTutorial() {
+        if (tutFromTitle && eegLocked()) return;
         hideTutorial();
         if (tutFromTitle) {
           if (!beginParticipantSession()) return;
@@ -8931,31 +9019,36 @@
         gamePrompt.textContent = "";
       }
 
+      // Time with the tab hidden is not reaction time. This cannot live in loop(), browsers
+      // stop the loop for hidden tabs, so it never noticed anything.
+      function onVisibilityChange() {
+        const now = performance.now();
+        if (document.hidden) {
+          game._hiddenAt = now;
+          return;
+        }
+        if (!game._hiddenAt) return;
+        // resumeGame() credits everything after a pause started, so stop there or it counts twice.
+        const end = game.phase === "paused" ? game._pauseStart : now;
+        const hiddenMs = Math.max(0, end - game._hiddenAt);
+        game._hiddenAt = 0;
+        if (game.world && game.world.panels && game.currentTrialIdx >= 0) {
+          const p = game.world.panels[game.currentTrialIdx];
+          if (p && p.revealTime) p.revealTime += hiddenMs;
+        }
+        if (game.lastEventTime > 0) game.lastEventTime += hiddenMs;
+      }
+      document.addEventListener("visibilitychange", onVisibilityChange);
+
       let lastT = 0;
       let hudTick = 0;
 
       function loop(t) {
         requestAnimationFrame(loop);
         const dt = Math.min((t - lastT) * 0.001, 0.05);
-        const wallNow = performance.now();
         if (document.hidden) {
-          if (!game._hiddenAt) game._hiddenAt = wallNow;
           lastT = t;
           return;
-        }
-        if (game._hiddenAt) {
-          const hiddenMs = wallNow - game._hiddenAt;
-          game._hiddenAt = 0;
-          // While paused, resumeGame() already credits the full pause span (which
-          // includes any hidden slice) back to revealTime/lastEventTime. Compensating
-          // here too would double-count the overlap and understate RT + the next RSI.
-          if (game.phase !== "paused") {
-            if (game.world && game.world.panels && game.currentTrialIdx >= 0) {
-              const p = game.world.panels[game.currentTrialIdx];
-              if (p && p.revealTime) p.revealTime += hiddenMs;
-            }
-            if (game.lastEventTime > 0) game.lastEventTime += hiddenMs;
-          }
         }
         lastT = t;
 
@@ -9771,6 +9864,10 @@
       $("enter-btn").addEventListener("click", () => {
         if (!panelTextures) return;
         if (!requireParticipantId()) return;
+        if (!selectedSession || !logger.condition) {
+          alert("Pick the session and the stimulation.");
+          return;
+        }
         if (
           logger.trials.length &&
           !logger.exported &&
@@ -9787,7 +9884,7 @@
       });
 
       $("ps-begin").addEventListener("click", async () => {
-        if (!panelTextures) return;
+        if (!panelTextures || eegLocked()) return;
         initAudio();
         game.N = selectedN;
         hideParticipantStart();
@@ -9862,8 +9959,8 @@
           $("enter-btn").textContent = "ASSET LOAD FAILED";
           return;
         }
-        $("enter-btn").disabled = false;
-        $("enter-btn").textContent = "BEGIN " + GAME.title + " \u2192";
+        syncEegBridgeStatus();
+        setInterval(enforceEeg, 1000);
         const tag = $("tt-tagline");
         if (tag) tag.textContent = GAME.ruins.toUpperCase() + " \u00b7 " + GAME.avenue.toUpperCase();
         const psTag = $("ps-tagline");
@@ -9878,7 +9975,6 @@
         const eegUrlInput = $("tt-eeg-url");
         if (eegUrlInput) {
           eegUrlInput.addEventListener("change", connectEegBridge);
-          eegUrlInput.addEventListener("blur", connectEegBridge);
         }
         const shotMode = new URLSearchParams(location.search).get("shot");
         if (shotMode) {

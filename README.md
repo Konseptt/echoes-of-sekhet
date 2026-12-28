@@ -70,7 +70,7 @@ Practice uses the same generator with 20 trials. Those trials are not exported.
 
 1. Enter **Participant ID** (required).
 2. Pick **Session** `1`, `2`, or `3` (stored as `"1"`, `"2"`, `"3"` in the export).
-3. Pick **Stimulation:** anodal, cathodal, or sham. Confirm the correct button is lit before the participant starts (default is anodal).
+3. Pick **Stimulation:** anodal, cathodal, or sham. Nothing is preselected. The game asks if you forget.
 4. Pick **Block order:** 1-BACK → 3-BACK or 3-BACK → 1-BACK.
 5. Click **READY FOR PARTICIPANT**.
 
@@ -202,15 +202,35 @@ unzipped in Downloads. Then download this repo and run, for every participant:
 4. Calibration window: fix bad electrodes, do the three short steps, close it.
 5. LabRecorder starts recording by itself. The launcher checks that both the EEG and
    `GLYPHMIND_Markers` are in the file, then opens the live viewer and the game.
-6. Enter the same participant ID in the game and run the session.
-7. Click **DOWNLOAD DATA** at the end. Recording stops and the EEG opens with named markers.
+6. The game stays locked until it shows **EEG VERIFIED** (see below). Enter the same participant ID
+   and session, then run the session. The launcher warns if they do not match.
+7. Click **DOWNLOAD DATA** at the end. Recording stops and the EEG opens with the marker codes.
 
 The recording goes to `Documents\CurrentStudy\sub-<ID>\ses-S00<n>\eeg\`. A repeat gets the next
 run number, nothing is overwritten. `Ctrl+C` ends a session early and still saves the file.
 
 No amplifier? `.\run.bat --simulate` runs everything with fake EEG and saves it as `sub-SIMULATED`.
+The fake stream is called `actiCHamp_Simulated`, and a normal run ignores it.
 Other options: `--participant ID --session N` (skip the questions), `--skip-calibration`,
 `--eeg-name "stream name"` (when several EEG streams are visible), `--labrecorder PATH`.
+
+### The EEG lock
+
+The game only starts when all of these are true, checked every second:
+
+- the marker bridge is connected
+- EEG data is arriving and is not flat
+- the LabRecorder file holds both streams and keeps growing
+
+If one stops during a block, the game pauses with **EEG STOPPED** and cannot resume until it is
+back. This proves data is being collected, not that the electrodes are good. Use the impedance
+check and calibration window for that. A failed calibration does not lock the game.
+
+How to tell that a recording is real EEG:
+[EEG_LabRecorder_Run_Protocol.md](./EEG_LabRecorder_Run_Protocol.md#after-the-session). Marker codes:
+[short list](./EEG_LabRecorder_Run_Protocol.md#marker-codes-short-list).
+
+To play without EEG, switch **SEND LSL MARKERS** off. The button then says **BEGIN WITHOUT EEG**.
 
 ## Operator checklist
 
@@ -232,12 +252,13 @@ Short version (two terminals, after the one-time venv install):
 # Terminal 1: marker bridge
 cd /path/to/echoes-of-sekhet
 source .venv-eeg/bin/activate
-python3 scripts/lsl_marker_bridge.py --log logs/markers_session01.csv
+python3 scripts/lsl_marker_bridge.py --log logs/markers_session01.csv --xdf "path/to/recording.xdf"
 
 # Terminal 2: game
 python3 -m http.server 4173 --bind 127.0.0.1
 ```
 
+`--xdf` is the file LabRecorder will write. Without it the game stays locked.
 Choose a new marker-log filename for each session; the bridge refuses to append
 to an existing log.
 

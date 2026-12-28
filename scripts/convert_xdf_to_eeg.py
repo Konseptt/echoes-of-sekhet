@@ -8,6 +8,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -29,9 +30,12 @@ from ap32_montage import AP_32_X2
 
 
 def marker_sample_text(sample) -> str:
+    """Two-digit code only. Old files say 10:STIM_ONSET:b1:t2, so keep just the 10."""
     if isinstance(sample, (list, tuple)) or getattr(sample, "ndim", 0):
         sample = sample[0]
-    return str(sample)
+    text = str(sample).strip()
+    code = re.match(r"(\d{1,2})(?::|$)", text)
+    return code.group(1).zfill(2) if code else text
 
 
 def select_marker_stream(streams):
@@ -93,11 +97,22 @@ def load_xdf_as_raw(xdf_path: Path, eeg_name: str = "") -> mne.io.RawArray:
     info = mne.create_info(ch_names=ch_names, sfreq=sfreq, ch_types=ch_types)
     raw = mne.io.RawArray(data * 1e-6, info)
 
+    gaps = np.diff(eeg["time_stamps"])
+    gaps = gaps[gaps > 1.5 / sfreq]
+    if gaps.size:
+        print(f"[convert] WARNING: EEG has {gaps.size} gaps, longest {gaps.max():.3f} s")
+
     markers = select_marker_stream(streams)
     if markers is not None and len(markers["time_stamps"]):
-        onset = np.asarray(markers["time_stamps"]) - float(eeg["time_stamps"][0])
+        # Find each marker's place among the samples. Plain "time since start" goes wrong after
+        # a dropout, because the lost samples are not in the data (ask me how I know).
+        eeg_times = np.asarray(eeg["time_stamps"], dtype=float)
+        marker_times = np.asarray(markers["time_stamps"], dtype=float)
+        onset = np.interp(marker_times, eeg_times, np.arange(len(eeg_times))) / sfreq
         desc = [marker_sample_text(sample) for sample in markers["time_series"]]
-        valid = onset >= 0
+        valid = (marker_times >= eeg_times[0]) & (marker_times <= eeg_times[-1])
+        if not valid.all():
+            print(f"[convert] WARNING: {np.sum(~valid)} markers are outside the EEG and were left out")
         raw.set_annotations(mne.Annotations(onset=onset[valid], duration=np.zeros(np.sum(valid)), description=np.asarray(desc)[valid]))
         print(f"[convert] Attached {np.sum(valid)} markers")
     else:

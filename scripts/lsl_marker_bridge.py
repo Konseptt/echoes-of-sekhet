@@ -33,7 +33,7 @@ except ImportError:
     print("Install dependencies: pip install -r scripts/requirements-eeg.txt", file=sys.stderr)
     raise
 
-from marker_labels import marker_name
+from eeg_watch import EegWatch
 
 STREAM_NAME = "GLYPHMIND_Markers"
 STREAM_TYPE = "Markers"
@@ -129,9 +129,17 @@ class MarkerLogger:
             self._file.close()
 
 
-async def handle_client(websocket, outlet: StreamOutlet, logger: MarkerLogger) -> None:
+async def send_status(websocket, watch: EegWatch) -> None:
+    """Tell the game every second if EEG is really being collected."""
+    while True:
+        await websocket.send(json.dumps(watch.status()))
+        await asyncio.sleep(1)
+
+
+async def handle_client(websocket, outlet: StreamOutlet, logger: MarkerLogger, watch: EegWatch) -> None:
     peer = websocket.remote_address
     print(f"[bridge] client connected: {peer}")
+    status = asyncio.create_task(send_status(websocket, watch))
     try:
         async for message in websocket:
             try:
@@ -150,8 +158,9 @@ async def handle_client(websocket, outlet: StreamOutlet, logger: MarkerLogger) -
                 continue
             outlet.push_sample([marker])
             logger.write(payload, marker)
-            print(f"[bridge] marker {marker} {marker_name(marker)}")
+            print(f"[bridge] marker {marker}")
     finally:
+        status.cancel()
         print(f"[bridge] client disconnected: {peer}")
 
 
@@ -161,7 +170,10 @@ async def main_async(
     log_path: Path | None,
     source_id: str = SOURCE_ID,
     stream_name: str = STREAM_NAME,
+    watch: EegWatch | None = None,
 ) -> None:
+    watch = watch or EegWatch()
+    watch.start()
     outlet = make_outlet(source_id=source_id, stream_name=stream_name)
     logger = MarkerLogger(log_path)
     print(f"[bridge] LSL outlet ready: {stream_name} ({STREAM_TYPE})", flush=True)
@@ -171,7 +183,7 @@ async def main_async(
         print(f"[bridge] CSV log: {log_path}", flush=True)
 
     async with websockets.serve(
-        lambda ws: handle_client(ws, outlet, logger),
+        lambda ws: handle_client(ws, outlet, logger, watch),
         host,
         port,
         ping_interval=20,
@@ -189,6 +201,8 @@ def main() -> None:
         default="",
         help="Optional CSV path for marker backup log (default: none)",
     )
+    parser.add_argument("--eeg-name", default="", help="Exact EEG stream name to check (default: the only EEG stream)")
+    parser.add_argument("--xdf", type=Path, help="File LabRecorder is writing; the game stays locked until it grows")
     parser.add_argument(
         "--source-id",
         default=SOURCE_ID,
@@ -211,6 +225,7 @@ def main() -> None:
                 log_path,
                 source_id=args.source_id,
                 stream_name=args.stream_name,
+                watch=EegWatch(args.eeg_name, args.xdf),
             )
         )
     except KeyboardInterrupt:
