@@ -17,16 +17,11 @@ import {
   scoredCountForN,
   scoredNonMatchCountForN,
   glyphIdForIndex,
-  GLYPHS,
+  glyphLogFields,
   MAX_CONSECUTIVE_SAME_GLYPH,
   refreshRunningAccuracy,
 } from "./glyphmind-core.mjs";
 import { auditExportData } from "./audit-export.mjs";
-
-function glyphLogFields(gi) {
-  const g = GLYPHS[gi];
-  return { StimulusName: g.name, StimulusChar: g.ch };
-}
 
 function makeRecorder() {
   return {

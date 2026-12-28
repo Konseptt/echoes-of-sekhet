@@ -17,7 +17,7 @@ import argparse
 import sys
 import time
 from collections import deque
-from typing import Deque, Dict, List, Optional, Tuple
+from typing import Deque, List, Optional, Tuple
 
 import numpy as np
 
@@ -34,55 +34,36 @@ except ImportError:
     print("Install matplotlib: pip install matplotlib", file=sys.stderr)
     raise
 
+from ap32_montage import scalp_labels
+from marker_labels import marker_name
+
 MarkerEvent = Tuple[float, str]  # (lsl_time, label)
 
-# Standard actiCAP 32 montage with brain regions and functions
-CHANNEL_CATALOG: Dict[int, Tuple[str, str]] = {
-    0:  ("Fp1",  "Frontopolar L / Blink"),
-    1:  ("Fp2",  "Frontopolar R / Blink"),
-    2:  ("F3",   "Frontal L / DLPFC"),
-    3:  ("F4",   "Frontal R / DLPFC"),
-    4:  ("C3",   "Central L / Motor"),
-    5:  ("C4",   "Central R / Motor"),
-    6:  ("P3",   "Parietal L / Memory"),
-    7:  ("P4",   "Parietal R / Memory"),
-    8:  ("O1",   "Occipital L / Visual"),
-    9:  ("O2",   "Occipital R / Visual"),
-    10: ("F7",   "Frontolateral L"),
-    11: ("F8",   "Frontolateral R"),
-    12: ("T7",   "Temporal L / Auditory"),
-    13: ("T8",   "Temporal R / Auditory"),
-    14: ("P7",   "Temporoparietal L"),
-    15: ("P8",   "Temporoparietal R"),
-    16: ("Fz",   "Frontal Midline"),
-    17: ("Cz",   "Central Midline / Vertex"),
-    18: ("Pz",   "Parietal Midline / P300"),
-    19: ("Oz",   "Occipital Midline / Visual"),
-    20: ("FC1",  "Frontocentral L"),
-    21: ("FC2",  "Frontocentral R"),
-    22: ("CP1",  "Centroparietal L"),
-    23: ("CP2",  "Centroparietal R"),
-    24: ("FC5",  "Frontocentral L-Lat"),
-    25: ("FC6",  "Frontocentral R-Lat"),
-    26: ("CP5",  "Centroparietal L-Lat"),
-    27: ("CP6",  "Centroparietal R-Lat"),
-    28: ("TP9",  "Mastoid Ref L"),
-    29: ("TP10", "Mastoid Ref R"),
-    30: ("POz",  "Parieto-occipital Midline"),
-    31: ("ECG",  "Cardiac / AUX"),
-}
-for i in range(32, 40):
-    CHANNEL_CATALOG[i] = (f"AUX{i-31}", f"Auxiliary / Trigger {i-31}")
 
-# Core working memory and visual montage for N-back
-NBACK_CHANNELS = [0, 1, 2, 3, 16, 17, 4, 5, 6, 7, 18, 8, 9, 19]
+def select_unique_stream(streams, kind: str):
+    if len(streams) > 1:
+        names = ", ".join(s.name() or "<unnamed>" for s in streams)
+        raise SystemExit(f"Multiple {kind} streams match ({names}); select a unique stream.")
+    return streams[0] if streams else None
 
 
-def get_channel_label(i: int, short: bool = False) -> str:
-    if i in CHANNEL_CATALOG:
-        name, desc = CHANNEL_CATALOG[i]
-        return f"{name}" if short else f"{name} ({desc})"
-    return f"Ch{i+1}"
+LABELS = scalp_labels()
+# Core working-memory / visual sites for N-back (indices into AP-32-X2 order).
+NBACK_CHANNELS = [LABELS.index(n) for n in ("Fp1", "Fp2", "F3", "F4", "Fz", "Cz", "C3", "C4", "P3", "P4", "Pz", "O1", "O2", "Oz")]
+
+
+def get_channel_label(i: int) -> str:
+    return LABELS[i] if i < len(LABELS) else f"Ch{i+1}"
+
+
+def scalp_traces(buffers, step: int) -> np.ndarray:
+    """Thinned-out scalp channels with offset and shared hum removed, for display only."""
+    # The actiCHamp stream has no reference, so 60 Hz hum hits every electrode and buries the
+    # EEG. Median instead of mean so a few dead electrodes cannot drag everyone else down.
+    # (Basically how group projects should be graded.)
+    scalp = np.asarray(buffers, dtype=float)[:, ::step]
+    scalp -= np.median(scalp, axis=1, keepdims=True)
+    return scalp - np.median(scalp, axis=0)
 
 
 def resolve_one(prop: str, value: str, timeout: float, kind: str) -> StreamInlet:
@@ -97,7 +78,7 @@ def resolve_one(prop: str, value: str, timeout: float, kind: str) -> StreamInlet
                 file=sys.stderr,
             )
         raise SystemExit(1)
-    info = streams[0]
+    info = select_unique_stream(streams, kind)
     print(
         f"[live] connected {kind}: name={info.name()} type={info.type()} "
         f"ch={info.channel_count()} rate={info.nominal_srate()}"
@@ -108,15 +89,20 @@ def resolve_one(prop: str, value: str, timeout: float, kind: str) -> StreamInlet
 def resolve_eeg(name_substr: str, eeg_type: str, timeout: float) -> StreamInlet:
     if name_substr:
         print(f"[live] looking for EEG name containing {name_substr!r}...")
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            for s in resolve_streams(wait_time=0.5):
-                if name_substr.lower() in (s.name() or "").lower():
-                    print(
-                        f"[live] connected EEG: name={s.name()} type={s.type()} "
-                        f"ch={s.channel_count()} rate={s.nominal_srate()}"
-                    )
-                    return StreamInlet(s, max_buflen=60, processing_flags=0)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            matches = [
+                s for s in resolve_streams(wait_time=min(0.5, max(0.1, deadline - time.monotonic())))
+                if (s.type() or "").strip().lower() == "eeg"
+                and name_substr.lower() in (s.name() or "").lower()
+            ]
+            s = select_unique_stream(matches, "EEG")
+            if s is not None:
+                print(
+                    f"[live] connected EEG: name={s.name()} type={s.type()} "
+                    f"ch={s.channel_count()} rate={s.nominal_srate()}"
+                )
+                return StreamInlet(s, max_buflen=60, processing_flags=0)
         print(f"[live] no EEG stream name containing {name_substr!r}", file=sys.stderr)
         for s in resolve_streams(wait_time=1.0):
             print(
@@ -226,8 +212,9 @@ def main() -> None:
     marker_inlet: Optional[StreamInlet] = None
     try:
         found_markers = resolve_byprop("name", args.marker_name, timeout=1.0)
-        if found_markers:
-            marker_inlet = StreamInlet(found_markers[0], max_buflen=60, processing_flags=0)
+        marker_stream = select_unique_stream(found_markers, "marker")
+        if marker_stream is not None:
+            marker_inlet = StreamInlet(marker_stream, max_buflen=60, processing_flags=0)
             print(f"[live] connected markers: {args.marker_name}")
     except Exception:
         pass
@@ -256,12 +243,12 @@ def main() -> None:
         ax.clear()
         lines = []
         for i, ci in enumerate(ch_idxs):
-            lbl = get_channel_label(ci, short=True)
+            lbl = get_channel_label(ci)
             (ln,) = ax.plot([], [], lw=0.9, label=lbl)
             lines.append(ln)
 
         y_ticks = [i * scale for i in range(len(ch_idxs))]
-        y_labels = [get_channel_label(ci, short=False) for ci in ch_idxs]
+        y_labels = [get_channel_label(ci) for ci in ch_idxs]
         ax.set_yticks(y_ticks)
         ax.set_yticklabels(y_labels, fontsize=8)
 
@@ -269,7 +256,7 @@ def main() -> None:
         ax.set_ylim(-scale * 0.8, (len(ch_idxs) - 0.2) * scale)
         ax.set_xlabel("Time (seconds relative to now)", fontsize=9)
         ax.set_title(
-            f"actiCHamp EEG ({srate:.0f} Hz) | Montage: {current_mode.upper()} ({len(ch_idxs)} ch) | Scale: {scale:.0f} uV\n"
+            f"actiCHamp EEG ({srate:.0f} Hz) | Montage: {current_mode.upper()} ({len(ch_idxs)} ch) | Scale: {scale:.0f} uV | median-referenced (display only)\n"
             f"[Keys: 'a' All 32 | 'g' Active | 'n' N-back | '+' / '-' Scale | Space Pause]",
             fontsize=10,
             pad=10
@@ -311,7 +298,7 @@ def main() -> None:
     fig.canvas.mpl_connect('key_press_event', on_key)
 
     def pull_eeg() -> None:
-        samples, timestamps = eeg_inlet.pull_chunk(timeout=0.0, max_samples=2048)
+        samples, timestamps = eeg_inlet.pull_chunk(timeout=0.0, max_samples=8192)
         if not timestamps:
             return
         for sample, ts in zip(samples, timestamps):
@@ -324,11 +311,14 @@ def main() -> None:
         if marker_inlet is None:
             try:
                 found = resolve_byprop("name", args.marker_name, timeout=0.0)
-                if found:
-                    marker_inlet = StreamInlet(found[0], max_buflen=60, processing_flags=0)
+                marker_stream = select_unique_stream(found, "marker")
+                if marker_stream is not None:
+                    marker_inlet = StreamInlet(marker_stream, max_buflen=60, processing_flags=0)
                     print(f"[live] attached to marker stream: {args.marker_name}")
             except Exception:
                 return
+            if marker_inlet is None:
+                return  # no bridge yet, that is fine, just draw the EEG
 
         while True:
             sample, ts = marker_inlet.pull_sample(timeout=0.0)
@@ -339,7 +329,7 @@ def main() -> None:
                 label = label.decode("utf-8", errors="replace")
             markers.append((float(ts), str(label)))
             last_marker_display = str(label)
-            print(f">>> [MARKER] {label} (ts={ts:.3f})")
+            print(f">>> [MARKER] {label} {marker_name(label)} (ts={ts:.3f})")
 
     def update(_frame):
         pull_eeg()
@@ -359,20 +349,22 @@ def main() -> None:
         rel = t_arr - t_end
 
         rel_disp = rel[::decimate_step]
+        scalp = scalp_traces(hardware_buffers[:len(LABELS)], decimate_step)
 
         for bi, ci in enumerate(ch_idxs):
             if bi >= len(lines):
                 break
-            y_raw = np.asarray(hardware_buffers[ci], dtype=float)
-            if y_raw.size == 0:
-                continue
-
-            y_centered = y_raw - np.median(y_raw)
-            y_disp = y_centered[::decimate_step]
+            if ci < len(scalp):
+                y_disp = scalp[ci]
+            else:
+                y_raw = np.asarray(hardware_buffers[ci], dtype=float)
+                y_disp = (y_raw - np.median(y_raw))[::decimate_step]
 
             n = min(rel_disp.size, y_disp.size)
             if n > 0:
-                lines[bi].set_data(rel_disp[-n:], y_disp[-n:] + bi * scale)
+                # Bad electrodes stay in their own lane, literally.
+                y_disp = np.clip(y_disp[-n:], -scale, scale)
+                lines[bi].set_data(rel_disp[-n:], y_disp + bi * scale)
 
         recent = [m for m in markers if m[0] >= t_start - 0.2]
         for ts, label in recent[-16:]:
@@ -383,7 +375,9 @@ def main() -> None:
             marker_vlines.append(vl)
 
             parts = label.split(":")
-            short = f"{parts[1]} ({parts[3]})" if len(parts) >= 4 else (label[:20] + "..." if len(label) > 20 else label)
+            short = marker_name(label) or (f"{parts[1]} ({parts[3]})" if len(parts) >= 4 else label)
+            if len(short) > 20:
+                short = short[:20] + "..."
 
             txt = ax.text(
                 x,

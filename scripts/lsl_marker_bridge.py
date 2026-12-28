@@ -33,19 +33,28 @@ except ImportError:
     print("Install dependencies: pip install -r scripts/requirements-eeg.txt", file=sys.stderr)
     raise
 
+from marker_labels import marker_name
+
 STREAM_NAME = "GLYPHMIND_Markers"
 STREAM_TYPE = "Markers"
 SOURCE_ID = "glyphmind-echoes-of-sekhet-v1"
 
 
-def make_outlet() -> StreamOutlet:
+def csv_safe_identifier(value: object) -> str:
+    text = "" if value is None else str(value)
+    return f"'{text}" if text.startswith(("=", "+", "-", "@")) else text
+
+
+def make_outlet(
+    source_id: str = SOURCE_ID, stream_name: str = STREAM_NAME
+) -> StreamOutlet:
     info = StreamInfo(
-        name=STREAM_NAME,
+        name=stream_name,
         type=STREAM_TYPE,
         channel_count=1,
         nominal_srate=0,
         channel_format="string",
-        source_id=SOURCE_ID,
+        source_id=source_id,
     )
     info.desc().append_child_value("manufacturer", "Echoes of Sekhet")
     info.desc().append_child_value("protocol", "GLYPHMIND")
@@ -53,26 +62,15 @@ def make_outlet() -> StreamOutlet:
 
 
 def format_marker(payload: dict) -> str:
-    """Encode IDs into the LSL string so XDF alone can key epochs.
-
-    Example: 10:STIM_ONSET:b1:t12:n3:scored
-    """
-    code = payload.get("code", "")
-    label = payload.get("label", "")
-    parts = [f"{code}:{label}"]
-    block = payload.get("block")
-    trial = payload.get("trial")
-    nback = payload.get("nback")
-    trial_type = payload.get("trialType")
-    if block not in (None, ""):
-        parts.append(f"b{block}")
-    if trial not in (None, ""):
-        parts.append(f"t{trial}")
-    if nback not in (None, ""):
-        parts.append(f"n{nback}")
-    if trial_type:
-        parts.append(str(trial_type))
-    return ":".join(parts)
+    """Return a two-digit event code (00-99) for the LSL Markers sample."""
+    code = payload.get("code")
+    code_text = str(code).strip()
+    if isinstance(code, bool) or not code_text.isascii() or not code_text.isdecimal():
+        raise ValueError(f"Invalid numeric marker code: {code!r}")
+    value = int(code_text)
+    if value < 0 or value > 99:
+        raise ValueError(f"Marker code out of two-digit range 00-99: {code!r}")
+    return f"{value:02d}"
 
 
 class MarkerLogger:
@@ -82,13 +80,16 @@ class MarkerLogger:
         self._writer = None
         if path:
             path.parent.mkdir(parents=True, exist_ok=True)
-            new_file = not path.exists()
+            new_file = not path.exists() or path.stat().st_size == 0
+            if not new_file:
+                raise FileExistsError(f"Refusing to append to an existing marker log: {path}")
             self._file = path.open("a", newline="", encoding="utf-8")
             self._writer = csv.writer(self._file)
             if new_file:
                 self._writer.writerow(
                     [
                         "received_iso",
+                        "event_index",
                         "code",
                         "label",
                         "perf_ms",
@@ -108,15 +109,16 @@ class MarkerLogger:
         self._writer.writerow(
             [
                 datetime.now(timezone.utc).isoformat(),
+                csv_safe_identifier(payload.get("eventIndex", "")),
                 payload.get("code", ""),
-                payload.get("label", ""),
-                payload.get("perfMs", ""),
-                payload.get("wallIso", ""),
-                payload.get("pid", ""),
-                payload.get("session", ""),
-                payload.get("block", ""),
-                payload.get("trial", ""),
-                payload.get("nback", ""),
+                csv_safe_identifier(payload.get("label", "")),
+                csv_safe_identifier(payload.get("perfMs", "")),
+                csv_safe_identifier(payload.get("wallIso", "")),
+                csv_safe_identifier(payload.get("pid", "")),
+                csv_safe_identifier(payload.get("session", "")),
+                csv_safe_identifier(payload.get("block", "")),
+                csv_safe_identifier(payload.get("trial", "")),
+                csv_safe_identifier(payload.get("nback", "")),
                 json.dumps(payload, separators=(",", ":")),
             ]
         )
@@ -135,24 +137,35 @@ async def handle_client(websocket, outlet: StreamOutlet, logger: MarkerLogger) -
             try:
                 payload = json.loads(message)
             except json.JSONDecodeError:
-                print(f"[bridge] invalid JSON from {peer}: {message[:120]!r}")
+                print(f"[bridge] invalid JSON from {peer}")
                 continue
 
-            if payload.get("type") != "marker":
+            if not isinstance(payload, dict) or payload.get("type") != "marker":
                 continue
 
-            marker = format_marker(payload)
+            try:
+                marker = format_marker(payload)
+            except ValueError:
+                print(f"[bridge] invalid marker code from {peer}")
+                continue
             outlet.push_sample([marker])
             logger.write(payload, marker)
-            print(f"[bridge] {marker}  pid={payload.get('pid', '')} trial={payload.get('trial', '')}")
+            print(f"[bridge] marker {marker} {marker_name(marker)}")
     finally:
         print(f"[bridge] client disconnected: {peer}")
 
 
-async def main_async(host: str, port: int, log_path: Path | None) -> None:
-    outlet = make_outlet()
+async def main_async(
+    host: str,
+    port: int,
+    log_path: Path | None,
+    source_id: str = SOURCE_ID,
+    stream_name: str = STREAM_NAME,
+) -> None:
+    outlet = make_outlet(source_id=source_id, stream_name=stream_name)
     logger = MarkerLogger(log_path)
-    print(f"[bridge] LSL outlet ready: {STREAM_NAME} ({STREAM_TYPE})", flush=True)
+    print(f"[bridge] LSL outlet ready: {stream_name} ({STREAM_TYPE})", flush=True)
+    print(f"[bridge] source_id={source_id}", flush=True)
     print(f"[bridge] WebSocket listening on ws://{host}:{port}", flush=True)
     if log_path:
         print(f"[bridge] CSV log: {log_path}", flush=True)
@@ -176,10 +189,30 @@ def main() -> None:
         default="",
         help="Optional CSV path for marker backup log (default: none)",
     )
+    parser.add_argument(
+        "--source-id",
+        default=SOURCE_ID,
+        help="LSL source_id (override only for isolated smoke tests)",
+    )
+    parser.add_argument(
+        "--stream-name",
+        default=STREAM_NAME,
+        help="LSL stream name (override only for isolated smoke tests)",
+    )
     args = parser.parse_args()
+    if args.host not in {"127.0.0.1", "localhost", "::1"}:
+        parser.error("--host must be a loopback address to protect participant data")
     log_path = Path(args.log) if args.log else None
     try:
-        asyncio.run(main_async(args.host, args.port, log_path))
+        asyncio.run(
+            main_async(
+                args.host,
+                args.port,
+                log_path,
+                source_id=args.source_id,
+                stream_name=args.stream_name,
+            )
+        )
     except KeyboardInterrupt:
         print("\n[bridge] stopped")
 

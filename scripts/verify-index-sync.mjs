@@ -31,9 +31,8 @@ const SYMBOLS = [
   "genSeqBlockLegacy", "genSeqBlockSpread", "genSeqBlock",
 ];
 
-// ponytail: naive brace/bracket balance, no JS parser. Assumes no string literal in
-// these defs holds an unbalanced { } [ ( ). True today. If a future edit adds one,
-// swap this for acorn instead of hand-patching - it's the one place both copies meet.
+// Naive brace balance (no JS parser). Fine while these defs have no string
+// literals with unmatched braces; switch to a real parser if that changes.
 function grab(name) {
   const re = new RegExp(`(?:^|\\n)\\s*(function\\s+${name}\\s*\\(|const\\s+${name}\\s*=)`);
   const m = re.exec(html);
@@ -71,22 +70,24 @@ const seeds = [];
 for (let i = 0; i < 40; i++) seeds.push(`legacy-${i}`, `gm-v2-b0-n1-${i.toString(36)}`);
 
 let checked = 0;
-for (const N of [1, 3]) {
-  for (const seed of seeds) {
-    const a = core.genSeqBlock(N, seed);
-    const b = idx.genSeqBlock(N, seed);
-    if (a.length !== 70 || b.length !== 70)
-      throw new Error(`length != 70 for N=${N} seed=${seed}: core=${a.length} idx=${b.length}`);
-    const at = JSON.stringify(a), bt = JSON.stringify(b);
-    if (at !== bt) {
-      const d = a.findIndex((v, k) => v !== b[k]);
-      console.error(`DRIFT: index.html and glyphmind-core.mjs disagree.`);
-      console.error(`  N=${N} seed=${seed} first diff at trial ${d}: core=${a[d]} index=${b[d]}`);
-      console.error(`  core : ${at}`);
-      console.error(`  index: ${bt}`);
-      process.exit(1);
+for (const len of [70, 20]) {
+  for (const N of [1, 3]) {
+    for (const seed of seeds) {
+      const a = core.genSeqBlock(N, seed, len);
+      const b = idx.genSeqBlock(N, seed, len);
+      if (a.length !== len || b.length !== len)
+        throw new Error(`length != ${len} for N=${N} seed=${seed}: core=${a.length} idx=${b.length}`);
+      const at = JSON.stringify(a), bt = JSON.stringify(b);
+      if (at !== bt) {
+        const d = a.findIndex((v, k) => v !== b[k]);
+        console.error(`DRIFT: index.html and glyphmind-core.mjs disagree.`);
+        console.error(`  len=${len} N=${N} seed=${seed} first diff at trial ${d}: core=${a[d]} index=${b[d]}`);
+        console.error(`  core : ${at}`);
+        console.error(`  index: ${bt}`);
+        process.exit(1);
+      }
+      checked++;
     }
-    checked++;
   }
 }
-console.log(`in sync: ${checked} sequences identical across N={1,3}, ${seeds.length} seeds each.`);
+console.log(`in sync: ${checked} sequences identical across lengths {70,20}, N={1,3}, ${seeds.length} seeds each.`);

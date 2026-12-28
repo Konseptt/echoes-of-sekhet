@@ -5,6 +5,7 @@ How research staff run the GLYPHMIND N-back task in the BSVG/tDCS study. This co
 ## 1. What the task is
 
 The participant walks a first-person corridor. Each painting shows one hieroglyph.
+Current visual layout places gates 7.8 world units apart (previously 7.2). This can change walking time and RSI, so use the same build for all participants in a comparison. The gun is visible low in the frame; research mode still suppresses firing flashes, recoil, and particles.
 
 - **1-back:** compare the current painting to the previous one.
 - **3-back:** compare the current painting to the one three steps back.
@@ -81,7 +82,7 @@ Same block structure. No cutscene or tutorial slides. Optional short return gate
 
 - HUD shows painting number, N-back level, **OBSERVE** on watch-only trials, and running accuracy on scored trials.
 - **Esc** opens pause: Resume, Controls, Accessibility, Restart block, Back to title.
-- No export button in pause. If the tab reloads, use the recovery banner **DOWNLOAD DATA**. Do not dismiss without saving.
+- No export button in pause. If the tab reloads, use the recovery banner **DOWNLOAD DATA**. The recovered session cannot continue; save its partial data, stop the recording, and start a new session and XDF file.
 - Pause between paintings when you can. Pause time is excluded from RT on the active painting.
 
 ### Restart block
@@ -124,7 +125,7 @@ Follow IRB protocol for tDCS removal, scheduling, debrief, and filing. Move the 
 | Blank page | Confirm `lib/` and `fonts/` are present; try a local server |
 | Box glyphs | Confirm `fonts/` folder; reload |
 | Export fails | Confirm `lib/xlsx.full.min.js`; do not close browser until download finishes |
-| Reload mid-session | Use recovery banner download; do not dismiss without saving |
+| Reload mid-session | Download recovered data from the banner, stop the XDF, and start a new session in a new XDF file. Record the interruption in study notes. |
 | Confused participant | Pause; restate 1-back vs 3-back and left vs right click |
 
 ## 9. Shipped behavior (staff reference)

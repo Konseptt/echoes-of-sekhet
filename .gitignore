@@ -23,12 +23,12 @@ __pycache__/
 *.pyc
 .venv-eeg/
 
-# Editor / agent skill folders (local only)
+# Local editor / tooling folders
 .agents/
 .playwright-cli/
 skills-lock.json
 
-# Agent visual QA captures (local only)
+# Local screenshots
 screenshots/
 night-corridor.png
 night-title.png

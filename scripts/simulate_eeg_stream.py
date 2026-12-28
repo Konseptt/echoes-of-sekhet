@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Generate simulated 16-channel EEG stream over LSL for testing.
+Generate simulated 32-channel AP-32-X2 EEG stream over LSL for testing.
 
 Usage:
   python scripts/simulate_eeg_stream.py
@@ -16,15 +16,13 @@ except ImportError:
     print("pylsl not found. Run: pip install pylsl", file=sys.stderr)
     sys.exit(1)
 
+from ap32_montage import scalp_labels
+
 STREAM_NAME = "actiCHamp_Simulated"
 STREAM_TYPE = "EEG"
-CHANNEL_COUNT = 16
 SAMPLING_RATE = 500.0
-
-CH_NAMES = [
-    "Fp1", "Fp2", "F3", "F4", "C3", "C4", "P3", "P4",
-    "O1", "O2", "F7", "F8", "T7", "T8", "P7", "P8"
-]
+CH_NAMES = scalp_labels()  # full AP-32-X2 order from montage/AP-32-X2.bvef
+CHANNEL_COUNT = len(CH_NAMES)
 
 def main():
     info = StreamInfo(

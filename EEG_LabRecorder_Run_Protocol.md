@@ -29,7 +29,7 @@ This is not the BrainVision Recorder path. BrainVision Recorder does not read th
 |------|----------|
 | LabRecorder `.xdf` | Continuous **EEG samples** + markers (only if EEG was selected) |
 | Game `.xlsx` | Behavioral trials / events / meta |
-| `logs/markers.csv` | Optional marker backup from the bridge |
+| `logs/markers_<session>.csv` | Optional per-session marker backup from the bridge |
 | `compact_events.csv` | One row per stimulus with times joined from XDF/Excel (**event times, not waveforms**) |
 
 ---
@@ -50,7 +50,6 @@ cd /path/to/echoes-of-sekhet
 python3 -m venv .venv-eeg
 source .venv-eeg/bin/activate
 pip install -r scripts/requirements-eeg.txt
-pip install mne PyQt5
 ```
 
 **Windows (PowerShell or cmd):**
@@ -59,13 +58,12 @@ pip install mne PyQt5
 cd C:\Users\Ranjan\Documents\echoes-of-sekhet
 python -m venv .venv-eeg
 .venv-eeg\Scripts\python.exe -m pip install -r scripts\requirements-eeg.txt
-.venv-eeg\Scripts\python.exe -m pip install mne PyQt5
 ```
 
 If PowerShell blocks `Activate.ps1` (`running scripts is disabled`), skip activate and call the venv Python directly:
 
 ```bat
-.venv-eeg\Scripts\python.exe scripts\lsl_marker_bridge.py --log logs\markers.csv
+.venv-eeg\Scripts\python.exe scripts\lsl_marker_bridge.py --log logs\markers_session01.csv
 ```
 
 Or allow scripts for this window only:
@@ -88,6 +86,25 @@ Do the install once per machine. Later sessions only need the venv (or the direc
 
 ---
 
+## Before each participant
+
+1. Follow the approved study and lab SOP for consent, eligibility, stimulation setup, cap preparation, impedance acceptance, and safety. This protocol covers the game and EEG recording only.
+2. Confirm the physical cap is the **Easycap AP-32-X2** 32-channel cap. Cap files live in `montage/`. In BrainVision Recorder, import `AP-32-X2.bvef` (Use Electrode Position File, then Import amplifier channel table) and check contact in impedance mode. Confirm LSL labels with `.venv-eeg\Scripts\python.exe scripts\check_electrodes.py`.
+3. Use the approved study values for sample rate (500 Hz is enough for this task), filters, reference, ground, and impedance limits. Do not copy the BVEF readme MR/BrainAmp settings, and do not treat the 160-ch guided PDF as this study's channel count.
+4. Keep the same game build, display, browser zoom, and graphics settings across participants.
+
+### BrainVision LSL Connector settings (once, then save `.lslconfig`)
+
+| Setting | Use |
+|---------|-----|
+| Sampling rate | Study rate (for example 500 Hz). Same for every participant |
+| EEG Channel triggers | Enable if a photodiode feeds the amp trigger input (best timing) |
+| Unsampled String Markers | Optional, for hardware trigger devices |
+
+The actiCHamp Connector stream is raw, reference-free EEG. Apply the reference the study protocol specifies during analysis.
+
+---
+
 ## Every session: start order
 
 Do these in order. Keep all windows open until the session is done.
@@ -101,25 +118,42 @@ Do these in order. Keep all windows open until the session is done.
 
 ### Step 2. Marker bridge
 
-After BrainVision LSL Connector is running, the local game, marker bridge, and
-live viewer can be started together from the repository root:
+One command covers this whole protocol, from Step 1 to the final plot:
 
 ```powershell
-python scripts\run_experiment.py
+.\run.bat
 ```
 
-The command checks for an EEG LSL stream first, then opens the game at
-`http://127.0.0.1:4173`, starts `GLYPHMIND_Markers`, and opens the live
-viewer. Press `Ctrl+C` in that terminal after the session to stop the local
-processes. LabRecorder is intentionally not automated: select both streams and
-click Record manually before the participant begins.
+It installs the Python tools on the first run, asks for the participant ID and session,
+opens the Connector with `montage/actichamp_ap32_500hz.json` (500 Hz, AP-32-X2 names),
+and waits for you to click **Link**. Then it opens the calibration window, starts the
+LabRecorder recording, checks that both streams are in the file, and opens the live viewer
+and the game. **DOWNLOAD DATA** in the game stops the recording and opens the EEG with
+named markers. `Ctrl+C` ends early and still saves. If the recording check fails, the
+launcher says so and stops: do not start the participant.
+
+If more than one EEG stream is visible, add `--eeg-name "stream name"`.
+
+**Calibration window** (`scripts/calibrate_eeg.py`, also runs on its own):
+
+1. Fix every electrode that is not green. FLAT, OFFSET, NOISY, and MAINS are
+   signal screens, not impedance values. Use **Check Impedances** in the
+   Connector before Link for impedance.
+2. Press Space, then run eyes open (15 s), eyes closed (15 s), and blinks (10 s).
+3. Expect more alpha with eyes closed (1.5x or higher; some people show little)
+   and about 5 blinks. The result is saved to `logs/calibration_<time>.json`.
+
+The electrode limits come from one lab recording (sub-P002), so review them as
+more recordings arrive. Calibration does not change the EEG or the recording.
+
+To run the pieces by hand instead, start with the marker bridge:
 
 **Windows:**
 
 ```bat
 cd C:\Users\Ranjan\Documents\echoes-of-sekhet
 mkdir logs 2>nul
-.venv-eeg\Scripts\python.exe scripts\lsl_marker_bridge.py --log logs\markers.csv
+.venv-eeg\Scripts\python.exe scripts\lsl_marker_bridge.py --log logs\markers_session01.csv
 ```
 
 **macOS / Linux:**
@@ -128,8 +162,10 @@ mkdir logs 2>nul
 cd /path/to/echoes-of-sekhet
 source .venv-eeg/bin/activate
 mkdir -p logs
-python3 scripts/lsl_marker_bridge.py --log logs/markers.csv
+python3 scripts/lsl_marker_bridge.py --log logs/markers_session01.csv
 ```
+
+Choose a new marker-log filename for each session; the bridge refuses to append to an existing log.
 
 You want lines like:
 
@@ -233,7 +269,7 @@ Use localhost only. Remote pages cannot talk to the bridge on this machine.
 
 1. LabRecorder `.xdf` with **EEG + markers** (verify in the next section)
 2. Game `.xlsx` (Trials, Events, Meta)
-3. Optional backup: `logs/markers.csv` from the bridge
+3. Optional backup: use a new `logs/markers_<session>.csv` file for each session
 
 ---
 
@@ -284,18 +320,68 @@ Use `stim_time` / `resp_time` (from XDF) for EEG epoching, or `stim_perf_ms` / `
 
 A full session with practice typically yields about **180** stim rows (2 × (20 practice + 70 scored)). That count alone does **not** prove EEG was recorded.
 
+### 3. Quality checks (every recording)
+
+```bat
+.venv-eeg\Scripts\python.exe scripts\check_xdf_quality.py "C:\path\to\your_recording.xdf"
+node scripts\audit-export.mjs "C:\path\to\your_game_export.xlsx" --strict
+```
+
+The XDF check expects one EEG stream and one `GLYPHMIND_Markers` stream. It reports empty streams, bad sample shapes, non-finite EEG, timestamp reversals, and gaps over 1.5 sample periods (candidates for review, not a rejection rule). A clean report does not prove low noise, good contact, correct reference, or physical timing accuracy. Also review raw traces for flat channels, saturation, blinks, muscle, and line noise, and record exclusions instead of silently deleting data.
+
+`audit-export --strict` expects 140 scored+warmup rows (70 per block) and no pending scored rows.
+
+---
+
+## If the browser reloads mid-session
+
+1. Treat the session as interrupted. Do not continue it: the browser clock restarts on reload, which breaks RT/RSI.
+2. Use the recovery banner's **DOWNLOAD DATA** to save the partial XLSX. Keep the partial XDF and note the interruption.
+3. Stop LabRecorder. Start a new XDF and a new game session if the study protocol allows the participant to resume.
+
+---
+
+## Photodiode and timing
+
+LSL marker time is when the bridge publishes the marker, not when the screen changed. Browser scheduling, display scanout, and mouse latency sit in between. For sample-locked timing:
+
+1. Keep **PHOTODIODE (STIM + RESP)** on in Accessibility (default).
+2. Tape the sensor over the **bottom-right black square** of the participant screen.
+3. Feed it to the actiCHamp trigger input and enable **EEG Channel** triggers in the Connector.
+4. On the trigger channel: **one long pulse (~120 ms) = stimulus**, **two short pulses (40-40-40 ms) = response**.
+
+Use the photodiode for onset timing and LSL markers for event identity. `perfMs` in the Events sheet is the browser clock from session start; Meta `sessionStartISO` + `sessionPerfOriginMs` reconstruct wall-clock time.
+
+### Validate before collecting participants
+
+Software checks do not certify the setup. On the real lab computer, amp, display, and mouse:
+
+1. Record a full-length pilot with the photodiode and measure marker-to-photodiode delay, jitter, and missed events under the real graphics settings, including pauses.
+2. Agree an acceptable timing error with the investigator before looking at outcomes. Do not subtract an unmeasured constant; if a measured correction is used, keep the original timestamps and report it.
+3. Import EEG and markers together with XDF clock sync on. Do not apply a second manual clock correction.
+4. Record Connector, amp firmware, LabRecorder, game revision, Python package versions, sample rate, channel labels, units, cap layout, ground placement, and impedances for the study.
+
+References: [Brain Products LSL tips](https://www.brainproducts.com/support-resources/tips-and-tricks-for-lsl/), [Brain Products downloads](https://www.brainproducts.com/downloads/more-software/), [LSL time synchronization](https://labstreaminglayer.readthedocs.io/info/time_synchronization.html), [LabRecorder](https://github.com/labstreaminglayer/App-LabRecorder).
+
 ---
 
 ## Marker codes (short list)
 
-| Code | Meaning |
+| LSL sample (exactly 2 digits) | Meaning |
 |------|---------|
-| 10 | Stim onset (scored) |
-| 11 | Stim onset (observe only) |
-| 20 | Response MATCH |
-| 21 | Response NO MATCH |
+| `01` | Session start |
+| `10` | Stim onset (scored) |
+| `11` | Stim onset (observe only) |
+| `20` | Response MATCH |
+| `21` | Response NO MATCH |
+| `30` / `31` | Block practice / scored start |
+| `40` | Block end |
+| `50` | Session end |
+| `60` / `61` | Pause on / off |
 
-LSL text looks like: `10:STIM_ONSET:b1:t12:n3:scored`
+The live viewer, bridge terminal, and `plot_xdf.py` show names (`scripts/marker_labels.py`). Files keep the codes, so ERPLAB and similar tools can use them as numbers.
+
+LSL marker sample is **exactly two ASCII digits** (for example `10` or `01`). No labels or trial text. Workbook Events records each marker's `eventIndex` from 1; the optional bridge CSV calls it `event_index`. Trial metadata stays in Events. The event compactor joins delivered XDF task markers by order and code, and stops on a mismatch.
 
 Photodiode on screen (if used): long flash = stim, double short flash = response.
 
@@ -313,6 +399,8 @@ Photodiode on screen (if used): long flash = stim, double short flash = response
 | PowerShell: `Activate.ps1` disabled | Call `.venv-eeg\Scripts\python.exe` directly, or `Set-ExecutionPolicy -Scope Process Bypass` |
 | Port busy | Game must be 4173, bridge must be 8765 |
 | Markers in game Events but missing in `.xdf` | LabRecorder was not recording, or marker stream was not selected |
+| Photodiode never flashes | Turn on **PHOTODIODE (STIM + RESP)** in Accessibility |
+| `pip install pylsl` fails | Install liblsl from [liblsl releases](https://github.com/sccn/liblsl/releases) |
 
 ---
 
@@ -329,8 +417,7 @@ Photodiode on screen (if used): long flash = stim, double short flash = response
 - [ ] DOWNLOAD DATA clicked at the end
 - [ ] LabRecorder stopped and `.xdf` saved
 - [ ] `plot_xdf.py` confirms EEG stream present (not markers-only)
+- [ ] `check_xdf_quality.py` and `audit-export.mjs --strict` reviewed
 - [ ] Excel file moved to the study folder
 
 For task instructions (what to say to the participant, block order, tDCS fields), see [GLYPHMIND_Game_Run_Protocol.md](./GLYPHMIND_Game_Run_Protocol.md).
-
-For photodiode wiring and extra detail, see [ACTICHAMP_EEG_GUIDE.md](./ACTICHAMP_EEG_GUIDE.md).

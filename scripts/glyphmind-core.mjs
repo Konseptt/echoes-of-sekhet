@@ -61,12 +61,29 @@ export function shuffle(arr, rng = Math.random) {
   return arr;
 }
 
-export function scoredCountForN(N) {
-  return TOTAL_TRIALS - N;
+export function scoredCountForN(N, totalTrials = TOTAL_TRIALS) {
+  return totalTrials - N;
 }
 
-export function scoredNonMatchCountForN(N) {
-  return scoredCountForN(N) - MATCH_COUNT;
+/** Match count scales with block length (practice blocks are shorter). */
+export function matchCountForBlock(N, totalTrials = TOTAL_TRIALS) {
+  const scored = scoredCountForN(N, totalTrials);
+  const fullScored = scoredCountForN(N, TOTAL_TRIALS);
+  if (scored <= 0 || fullScored <= 0) return 0;
+  return Math.max(1, Math.min(scored, Math.round((MATCH_COUNT * scored) / fullScored)));
+}
+
+export function scoredNonMatchCountForN(N, totalTrials = TOTAL_TRIALS) {
+  return scoredCountForN(N, totalTrials) - matchCountForBlock(N, totalTrials);
+}
+
+export function isSessionTrialType(trialType) {
+  return trialType !== "practice" && trialType !== "practice_warmup";
+}
+
+export function glyphLogFields(gi) {
+  const g = GLYPHS[gi];
+  return { StimulusName: g.name, StimulusChar: g.ch };
 }
 
 export function pickNonMatchGlyph(refGlyph, rng = Math.random) {
@@ -113,10 +130,10 @@ export function pickObserveGlyphs(N, rng = Math.random) {
 }
 
 /**
- * Place exactly MATCH_COUNT match flags among scored trials, spreading matches
+ * Place exactly matchTarget match flags among scored trials, spreading matches
  * so we avoid long 1-back streaks (e.g. six identical glyphs in a row).
  */
-export function buildIsMatchFlags(scoredN, rng = Math.random) {
+export function buildIsMatchFlags(scoredN, rng = Math.random, matchTarget = MATCH_COUNT) {
   const limits = [4, 5, 6, scoredN];
   for (const maxConsecutive of limits) {
     for (let inner = 0; inner < 48; inner++) {
@@ -127,7 +144,7 @@ export function buildIsMatchFlags(scoredN, rng = Math.random) {
       const isMatch = new Array(scoredN).fill(false);
       let placed = 0;
       for (const j of order) {
-        if (placed >= MATCH_COUNT) break;
+        if (placed >= matchTarget) break;
         isMatch[j] = true;
         if (maxConsecutiveTrue(isMatch) > maxConsecutive) {
           isMatch[j] = false;
@@ -135,7 +152,7 @@ export function buildIsMatchFlags(scoredN, rng = Math.random) {
           placed++;
         }
       }
-      if (placed === MATCH_COUNT && maxConsecutiveTrue(isMatch) <= maxConsecutive) {
+      if (placed === matchTarget && maxConsecutiveTrue(isMatch) <= maxConsecutive) {
         return isMatch;
       }
     }
@@ -145,7 +162,7 @@ export function buildIsMatchFlags(scoredN, rng = Math.random) {
     Array.from({ length: scoredN }, (_, j) => j),
     rng,
   );
-  for (let i = 0; i < MATCH_COUNT; i++) isMatch[matchable[i]] = true;
+  for (let i = 0; i < matchTarget; i++) isMatch[matchable[i]] = true;
   return isMatch;
 }
 
@@ -160,7 +177,7 @@ export function sequenceSeedUsesSpreadAlgorithm(seed) {
 
 export function countScoredMatches(sequence, N) {
   let matches = 0;
-  for (let i = N; i < TOTAL_TRIALS; i++) {
+  for (let i = N; i < sequence.length; i++) {
     if (sequence[i] !== undefined && sequence[i - N] !== undefined && sequence[i] === sequence[i - N]) {
       matches++;
     }
@@ -169,81 +186,80 @@ export function countScoredMatches(sequence, N) {
 }
 
 export function countNonMatchPaintings(sequence, N) {
-  return TOTAL_TRIALS - countScoredMatches(sequence, N);
+  return sequence.length - countScoredMatches(sequence, N);
 }
 
-export function genSeqBlockLegacy(N, seed) {
+export function genSeqBlockLegacy(N, seed, totalTrials = TOTAL_TRIALS) {
+  const matchTarget = matchCountForBlock(N, totalTrials);
   const rng = rngFromSeed(seed);
   for (let tryNum = 0; tryNum < 16; tryNum++) {
-    const seq = new Array(TOTAL_TRIALS);
-    const scoredN = scoredCountForN(N);
+    const seq = new Array(totalTrials).fill(-1);
+    const scoredN = scoredCountForN(N, totalTrials);
     for (let i = 0; i < N; i++) seq[i] = randInt(N_GLYPHS, rng);
     const isMatch = new Array(scoredN).fill(false);
     const matchable = Array.from({ length: scoredN }, (_, j) => j);
     shuffle(matchable, rng);
-    for (let i = 0; i < MATCH_COUNT; i++) isMatch[matchable[i]] = true;
+    for (let i = 0; i < matchTarget; i++) isMatch[matchable[i]] = true;
     for (let j = 0; j < scoredN; j++) {
       const i = N + j;
       const ref = seq[i - N];
       seq[i] = isMatch[j] ? ref : pickNonMatchGlyph(ref, rng);
     }
     for (let k = 0; k < 32; k++) {
-      if (countScoredMatches(seq, N) === MATCH_COUNT) break;
+      if (countScoredMatches(seq, N) === matchTarget) break;
       for (let j = 0; j < scoredN; j++) {
         const i = N + j;
         const ref = seq[i - N];
-        if (isMatch[j]) seq[i] = ref;
-        else seq[i] = pickNonMatchGlyph(ref, rng);
+        seq[i] = isMatch[j] ? ref : pickNonMatchGlyph(ref, rng);
       }
     }
     const allAssigned = seq.every((v) => Number.isInteger(v) && v >= 0 && v < N_GLYPHS);
-    if (countScoredMatches(seq, N) === MATCH_COUNT && allAssigned) {
-      validateBlockSequence(N, seq);
+    if (countScoredMatches(seq, N) === matchTarget && allAssigned) {
+      validateBlockSequence(N, seq, totalTrials);
       return seq;
     }
   }
-  throw new Error(`Could not build a valid ${N}-back sequence`);
+  throw new Error(`Could not build a valid ${N}-back sequence (${totalTrials} trials)`);
 }
 
-export function genSeqBlockSpread(N, seed) {
+export function genSeqBlockSpread(N, seed, totalTrials = TOTAL_TRIALS) {
+  const matchTarget = matchCountForBlock(N, totalTrials);
   const rng = rngFromSeed(seed);
   const observeGlyphs = pickObserveGlyphs(N, rng);
   for (let tryNum = 0; tryNum < 64; tryNum++) {
-    const seq = new Array(TOTAL_TRIALS);
-    const scoredN = scoredCountForN(N);
+    const seq = new Array(totalTrials).fill(-1);
+    const scoredN = scoredCountForN(N, totalTrials);
     for (let i = 0; i < N; i++) seq[i] = observeGlyphs[i];
-    const isMatch = buildIsMatchFlags(scoredN, rng);
+    const isMatch = buildIsMatchFlags(scoredN, rng, matchTarget);
     for (let j = 0; j < scoredN; j++) {
       const i = N + j;
       const ref = seq[i - N];
       seq[i] = isMatch[j] ? ref : pickNonMatchGlyph(ref, rng);
     }
     for (let k = 0; k < 32; k++) {
-      if (countScoredMatches(seq, N) === MATCH_COUNT) break;
+      if (countScoredMatches(seq, N) === matchTarget) break;
       for (let j = 0; j < scoredN; j++) {
         const i = N + j;
         const ref = seq[i - N];
-        if (isMatch[j]) seq[i] = ref;
-        else seq[i] = pickNonMatchGlyph(ref, rng);
+        seq[i] = isMatch[j] ? ref : pickNonMatchGlyph(ref, rng);
       }
     }
     const allAssigned = seq.every((v) => Number.isInteger(v) && v >= 0 && v < N_GLYPHS);
-    const sameGlyphRun = maxConsecutiveSameGlyph(seq);
     if (
-      countScoredMatches(seq, N) === MATCH_COUNT &&
+      countScoredMatches(seq, N) === matchTarget &&
       allAssigned &&
-      sameGlyphRun <= MAX_CONSECUTIVE_SAME_GLYPH
+      maxConsecutiveSameGlyph(seq) <= MAX_CONSECUTIVE_SAME_GLYPH
     ) {
-      validateBlockSequence(N, seq);
+      validateBlockSequence(N, seq, totalTrials);
       return seq;
     }
   }
-  throw new Error(`Could not build a valid ${N}-back sequence`);
+  throw new Error(`Could not build a valid ${N}-back sequence (${totalTrials} trials)`);
 }
 
-export function genSeqBlock(N, seed) {
-  if (sequenceSeedUsesSpreadAlgorithm(seed)) return genSeqBlockSpread(N, seed);
-  return genSeqBlockLegacy(N, seed);
+export function genSeqBlock(N, seed, totalTrials = TOTAL_TRIALS) {
+  if (sequenceSeedUsesSpreadAlgorithm(seed)) return genSeqBlockSpread(N, seed, totalTrials);
+  return genSeqBlockLegacy(N, seed, totalTrials);
 }
 
 export function glyphIdForIndex(gi) {
@@ -256,16 +272,18 @@ export function indexForGlyphId(id) {
   return idx;
 }
 
-export function validateBlockSequence(N, seq) {
-  if (!Array.isArray(seq) || seq.length !== TOTAL_TRIALS) {
-    throw new Error(`Block sequence must have ${TOTAL_TRIALS} paintings (got ${seq ? seq.length : 0})`);
+export function validateBlockSequence(N, seq, totalTrials = TOTAL_TRIALS) {
+  const matchTarget = matchCountForBlock(N, totalTrials);
+  const nonMatchTarget = totalTrials - matchTarget;
+  if (!Array.isArray(seq) || seq.length !== totalTrials) {
+    throw new Error(`Block sequence must have ${totalTrials} paintings (got ${seq ? seq.length : 0})`);
   }
-  if (countScoredMatches(seq, N) !== MATCH_COUNT) {
-    throw new Error(`Block sequence must have ${MATCH_COUNT} scored N-back matches (got ${countScoredMatches(seq, N)})`);
+  if (countScoredMatches(seq, N) !== matchTarget) {
+    throw new Error(`Block sequence must have ${matchTarget} scored N-back matches (got ${countScoredMatches(seq, N)})`);
   }
-  if (N + scoredNonMatchCountForN(N) !== NON_MATCH_PAINTING_COUNT) {
+  if (N + scoredNonMatchCountForN(N, totalTrials) !== nonMatchTarget) {
     throw new Error(
-      `Block must account for ${NON_MATCH_PAINTING_COUNT} non-match paintings (${N} observe + ${scoredNonMatchCountForN(N)} scored non-match)`,
+      `Block must account for ${nonMatchTarget} non-match paintings (${N} observe + ${scoredNonMatchCountForN(N, totalTrials)} scored non-match)`,
     );
   }
 }

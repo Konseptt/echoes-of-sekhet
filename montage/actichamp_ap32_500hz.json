@@ -1,0 +1,516 @@
+{
+    "Amplifier": {
+        "BaseSampleRate": 10000,
+        "Channels": [
+            {
+                "ChannelNumber": 0,
+                "HighPass": 0,
+                "Index": 0,
+                "Label": "Fp1",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 1,
+                "HighPass": 0,
+                "Index": 1,
+                "Label": "Fz",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 2,
+                "HighPass": 0,
+                "Index": 2,
+                "Label": "F3",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 3,
+                "HighPass": 0,
+                "Index": 3,
+                "Label": "F7",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 4,
+                "HighPass": 0,
+                "Index": 4,
+                "Label": "FT9",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 5,
+                "HighPass": 0,
+                "Index": 5,
+                "Label": "FC5",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 6,
+                "HighPass": 0,
+                "Index": 6,
+                "Label": "FC1",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 7,
+                "HighPass": 0,
+                "Index": 7,
+                "Label": "C3",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 8,
+                "HighPass": 0,
+                "Index": 8,
+                "Label": "T7",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 9,
+                "HighPass": 0,
+                "Index": 9,
+                "Label": "TP9",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 10,
+                "HighPass": 0,
+                "Index": 10,
+                "Label": "CP5",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 11,
+                "HighPass": 0,
+                "Index": 11,
+                "Label": "CP1",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 12,
+                "HighPass": 0,
+                "Index": 12,
+                "Label": "Pz",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 13,
+                "HighPass": 0,
+                "Index": 13,
+                "Label": "P3",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 14,
+                "HighPass": 0,
+                "Index": 14,
+                "Label": "P7",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 15,
+                "HighPass": 0,
+                "Index": 15,
+                "Label": "O1",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 16,
+                "HighPass": 0,
+                "Index": 16,
+                "Label": "Oz",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 17,
+                "HighPass": 0,
+                "Index": 17,
+                "Label": "O2",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 18,
+                "HighPass": 0,
+                "Index": 18,
+                "Label": "P4",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 19,
+                "HighPass": 0,
+                "Index": 19,
+                "Label": "P8",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 20,
+                "HighPass": 0,
+                "Index": 20,
+                "Label": "TP10",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 21,
+                "HighPass": 0,
+                "Index": 21,
+                "Label": "CP6",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 22,
+                "HighPass": 0,
+                "Index": 22,
+                "Label": "CP2",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 23,
+                "HighPass": 0,
+                "Index": 23,
+                "Label": "Cz",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 24,
+                "HighPass": 0,
+                "Index": 24,
+                "Label": "C4",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 25,
+                "HighPass": 0,
+                "Index": 25,
+                "Label": "T8",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 26,
+                "HighPass": 0,
+                "Index": 26,
+                "Label": "FT10",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 27,
+                "HighPass": 0,
+                "Index": 27,
+                "Label": "FC6",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 28,
+                "HighPass": 0,
+                "Index": 28,
+                "Label": "FC2",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 29,
+                "HighPass": 0,
+                "Index": 29,
+                "Label": "F4",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 30,
+                "HighPass": 0,
+                "Index": 30,
+                "Label": "F8",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 31,
+                "HighPass": 0,
+                "Index": 31,
+                "Label": "Fp2",
+                "LowPass": 130,
+                "ModuleNumber": 1,
+                "RecordingEnabled": true,
+                "Resolution": 0.048828125,
+                "Type": 0
+            },
+            {
+                "ChannelNumber": 0,
+                "HighPass": 0,
+                "Index": 32,
+                "Label": "AUX 1_1",
+                "LowPass": 130,
+                "ModuleNumber": 0,
+                "RecordingEnabled": true,
+                "Resolution": 0.2980232238769531,
+                "Type": 2
+            },
+            {
+                "ChannelNumber": 1,
+                "HighPass": 0,
+                "Index": 33,
+                "Label": "AUX 1_2",
+                "LowPass": 130,
+                "ModuleNumber": 0,
+                "RecordingEnabled": true,
+                "Resolution": 0.2980232238769531,
+                "Type": 2
+            },
+            {
+                "ChannelNumber": 2,
+                "HighPass": 0,
+                "Index": 34,
+                "Label": "AUX 1_3",
+                "LowPass": 130,
+                "ModuleNumber": 0,
+                "RecordingEnabled": true,
+                "Resolution": 0.2980232238769531,
+                "Type": 2
+            },
+            {
+                "ChannelNumber": 3,
+                "HighPass": 0,
+                "Index": 35,
+                "Label": "AUX 1_4",
+                "LowPass": 130,
+                "ModuleNumber": 0,
+                "RecordingEnabled": true,
+                "Resolution": 0.2980232238769531,
+                "Type": 2
+            },
+            {
+                "ChannelNumber": 4,
+                "HighPass": 0,
+                "Index": 36,
+                "Label": "AUX 1_5",
+                "LowPass": 130,
+                "ModuleNumber": 0,
+                "RecordingEnabled": true,
+                "Resolution": 0.2980232238769531,
+                "Type": 2
+            },
+            {
+                "ChannelNumber": 5,
+                "HighPass": 0,
+                "Index": 37,
+                "Label": "AUX 1_6",
+                "LowPass": 130,
+                "ModuleNumber": 0,
+                "RecordingEnabled": true,
+                "Resolution": 0.2980232238769531,
+                "Type": 2
+            },
+            {
+                "ChannelNumber": 6,
+                "HighPass": 0,
+                "Index": 38,
+                "Label": "AUX 1_7",
+                "LowPass": 130,
+                "ModuleNumber": 0,
+                "RecordingEnabled": true,
+                "Resolution": 0.2980232238769531,
+                "Type": 2
+            },
+            {
+                "ChannelNumber": 7,
+                "HighPass": 0,
+                "Index": 39,
+                "Label": "AUX 1_8",
+                "LowPass": 130,
+                "ModuleNumber": 0,
+                "RecordingEnabled": true,
+                "Resolution": 0.2980232238769531,
+                "Type": 2
+            },
+            {
+                "ChannelNumber": 8,
+                "HighPass": 0,
+                "Index": 40,
+                "Label": "Trigger Input",
+                "LowPass": 0,
+                "ModuleNumber": 0,
+                "RecordingEnabled": true,
+                "Resolution": 1,
+                "TriggerInputMask": "FF",
+                "TriggerPrefix": "",
+                "Type": 3
+            },
+            {
+                "ChannelNumber": 9,
+                "HighPass": 0,
+                "Index": 41,
+                "Label": "Trigger Output",
+                "LowPass": 0,
+                "ModuleNumber": 0,
+                "RecordingEnabled": true,
+                "Resolution": 1,
+                "TriggerInputMask": "FF",
+                "TriggerPrefix": "",
+                "Type": 3
+            },
+            {
+                "ChannelNumber": 10,
+                "HighPass": 0,
+                "Index": 42,
+                "Label": "FLAGS",
+                "LowPass": 0,
+                "ModuleNumber": 0,
+                "RecordingEnabled": true,
+                "Resolution": 1,
+                "Type": 4
+            },
+            {
+                "ChannelNumber": 11,
+                "HighPass": 0,
+                "Index": 43,
+                "Label": "TimeStamp",
+                "LowPass": 0,
+                "ModuleNumber": 0,
+                "RecordingEnabled": true,
+                "Resolution": 1,
+                "Type": 5
+            }
+        ],
+        "Family": "actiCHamp",
+        "FastDataAccess": false,
+        "Modules": [
+            {
+                "Index": 0,
+                "Type": "5001"
+            },
+            {
+                "Index": 1,
+                "Type": "5010"
+            }
+        ],
+        "SubSampleDivisor": 20,
+        "Type": "5001"
+    },
+    "LSL": {
+        "chunkSize": 10,
+        "sampleCounter": false,
+        "sampledMarkersEEG": false,
+        "unsampledMarkers": false
+    },
+    "Version": 1
+}

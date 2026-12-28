@@ -25,24 +25,46 @@ except ImportError:
     print("Install mne: pip install mne", file=sys.stderr)
     raise
 
-ACTICAP_32 = [
-    "Fp1", "Fp2", "F3", "F4", "C3", "C4", "P3", "P4",
-    "O1", "O2", "F7", "F8", "T7", "T8", "P7", "P8",
-    "Fz", "Cz", "Pz", "Oz", "FC1", "FC2", "CP1", "CP2",
-    "FC5", "FC6", "CP5", "CP6", "TP9", "TP10", "POz", "ECG"
-]
+from ap32_montage import AP_32_X2
 
 
-def load_xdf_as_raw(xdf_path: Path) -> mne.io.RawArray:
+def marker_sample_text(sample) -> str:
+    if isinstance(sample, (list, tuple)) or getattr(sample, "ndim", 0):
+        sample = sample[0]
+    return str(sample)
+
+
+def select_marker_stream(streams):
+    candidates = [s for s in streams if s["info"]["name"][0] == "GLYPHMIND_Markers"]
+    if not candidates:
+        candidates = [s for s in streams if "Marker" in s["info"]["type"][0]]
+    if len(candidates) > 1:
+        names = ", ".join(s["info"]["name"][0] for s in candidates)
+        raise SystemExit(f"Multiple candidate marker streams found ({names}); cannot select safely.")
+    return candidates[0] if candidates else None
+
+
+def load_xdf_as_raw(xdf_path: Path, eeg_name: str = "") -> mne.io.RawArray:
     if not xdf_path.is_file():
         raise SystemExit(f"File not found: {xdf_path}")
 
     print(f"[convert] Loading XDF: {xdf_path.name}")
     streams, _ = pyxdf.load_xdf(str(xdf_path))
+    for s in streams:
+        print(f"  {s['info']['name'][0]} | {s['info']['type'][0]} | samples={len(s['time_stamps'])}")
 
     eeg_streams = [s for s in streams if s["info"]["type"][0] == "EEG"]
+    if eeg_name:
+        eeg_streams = [s for s in eeg_streams if s["info"]["name"][0] == eeg_name]
     if not eeg_streams:
-        raise SystemExit("Error: No EEG stream found in this XDF.")
+        message = (f"No EEG stream named {eeg_name!r} found in this XDF."
+                   if eeg_name else
+                   "No EEG stream in this XDF. Markers-only recording "
+                   "(BrainVision LSL Connector was not selected/recording).")
+        raise SystemExit(message)
+    if len(eeg_streams) > 1:
+        names = ", ".join(s["info"]["name"][0] for s in eeg_streams)
+        raise SystemExit(f"Multiple EEG streams found ({names}). Use --eeg-name to select one.")
 
     eeg = eeg_streams[0]
     data = np.asarray(eeg["time_series"]).T
@@ -52,30 +74,29 @@ def load_xdf_as_raw(xdf_path: Path) -> mne.io.RawArray:
 
     n_ch = data.shape[0]
 
-    ch_names = []
+    stream_labels = []
     try:
         chans = eeg["info"]["desc"][0]["channels"][0]["channel"]
-        ch_names = [c["label"][0] for c in chans if c.get("label")]
+        stream_labels = [str(c.get("label", [""])[0]).strip() for c in chans]
     except Exception:
         pass
 
-    if len(ch_names) < n_ch:
-        ch_names = []
-        for i in range(n_ch):
-            if i < len(ACTICAP_32):
-                ch_names.append(ACTICAP_32[i])
-            else:
-                ch_names.append(f"AUX{i - 31}")
+    ch_names = []
+    for i in range(n_ch):
+        fallback = AP_32_X2[i] if i < len(AP_32_X2) else f"AUX{i - 31}"
+        ch_names.append(stream_labels[i] if i < len(stream_labels) and stream_labels[i] else fallback)
 
     print(f"[convert] {n_ch} channels @ {sfreq:.0f} Hz ({data.shape[1]} samples)")
 
-    info = mne.create_info(ch_names=ch_names, sfreq=sfreq, ch_types="eeg")
+    ch_types = ["ecg" if name.strip().upper() == "ECG" else "eeg" for name in ch_names]
+    ch_types = ["misc" if name.upper().startswith("AUX") else kind for name, kind in zip(ch_names, ch_types)]
+    info = mne.create_info(ch_names=ch_names, sfreq=sfreq, ch_types=ch_types)
     raw = mne.io.RawArray(data * 1e-6, info)
 
-    markers = next((s for s in streams if "Marker" in s["info"]["type"][0] or "GLYPHMIND" in s["info"]["name"][0]), None)
+    markers = select_marker_stream(streams)
     if markers is not None and len(markers["time_stamps"]):
         onset = np.asarray(markers["time_stamps"]) - float(eeg["time_stamps"][0])
-        desc = [str(x[0]) if isinstance(x, (list, tuple)) else str(x) for x in markers["time_series"]]
+        desc = [marker_sample_text(sample) for sample in markers["time_series"]]
         valid = onset >= 0
         raw.set_annotations(mne.Annotations(onset=onset[valid], duration=np.zeros(np.sum(valid)), description=np.asarray(desc)[valid]))
         print(f"[convert] Attached {np.sum(valid)} markers")
@@ -91,29 +112,37 @@ def main():
     ap.add_argument("--format", choices=["vhdr", "set", "edf", "fif"], default="vhdr",
                     help="Target format: vhdr, set, edf, fif")
     ap.add_argument("-o", "--output", default="", help="Output filename")
+    ap.add_argument("--eeg-name", default="", help="Exact EEG stream name when the XDF contains more than one")
     args = ap.parse_args()
 
     xdf_path = Path(args.xdf_file)
-    raw = load_xdf_as_raw(xdf_path)
+    raw = load_xdf_as_raw(xdf_path, args.eeg_name)
 
     stem = xdf_path.stem
     parent = xdf_path.parent
 
+    def export_path(path: Path) -> Path:
+        if path.resolve() == xdf_path.resolve():
+            raise SystemExit("Output path must differ from the input XDF path.")
+        if path.exists():
+            raise SystemExit(f"Output already exists; refusing to overwrite: {path}")
+        return path
+
     if args.format == "vhdr":
-        out_path = Path(args.output) if args.output else parent / f"{stem}.vhdr"
-        raw.export(str(out_path), fmt="brainvision", overwrite=True)
+        out_path = export_path(Path(args.output) if args.output else parent / f"{stem}.vhdr")
+        raw.export(str(out_path), fmt="brainvision", overwrite=False)
         print(f"[convert] Created {out_path}")
     elif args.format == "set":
-        out_path = Path(args.output) if args.output else parent / f"{stem}.set"
-        raw.export(str(out_path), fmt="eeglab", overwrite=True)
+        out_path = export_path(Path(args.output) if args.output else parent / f"{stem}.set")
+        raw.export(str(out_path), fmt="eeglab", overwrite=False)
         print(f"[convert] Created {out_path}")
     elif args.format == "edf":
-        out_path = Path(args.output) if args.output else parent / f"{stem}.edf"
-        raw.export(str(out_path), fmt="edf", overwrite=True)
+        out_path = export_path(Path(args.output) if args.output else parent / f"{stem}.edf")
+        raw.export(str(out_path), fmt="edf", overwrite=False)
         print(f"[convert] Created {out_path}")
     elif args.format == "fif":
-        out_path = Path(args.output) if args.output else parent / f"{stem}_raw.fif"
-        raw.save(str(out_path), overwrite=True)
+        out_path = export_path(Path(args.output) if args.output else parent / f"{stem}_raw.fif")
+        raw.save(str(out_path), overwrite=False)
         print(f"[convert] Created {out_path}")
 
 

@@ -557,7 +557,6 @@
         flex-shrink: 0;
         gap: 8px;
       }
-      #reload-warn-restore,
       #reload-warn-download,
       #reload-warn-dismiss {
         flex-shrink: 0;
@@ -2794,8 +2793,7 @@
       <span id="reload-warn-txt"></span>
       <div id="reload-warn-actions">
         <button type="button" class="btn-download" id="reload-warn-download" hidden>DOWNLOAD DATA</button>
-        <button type="button" id="reload-warn-restore" hidden>RESTORE DATA</button>
-        <button type="button" id="reload-warn-dismiss">DISMISS</button>
+        <button type="button" id="reload-warn-dismiss" hidden>START NEW SESSION</button>
       </div>
     </div>
     <canvas id="c" tabindex="0" aria-label="Game view"></canvas>
@@ -3010,7 +3008,7 @@
           class="pidinput"
           type="text"
           value="ws://127.0.0.1:8765"
-          placeholder="ws://127.0.0.1:8765"
+          placeholder="Local bridge only: ws://127.0.0.1:8765"
           autocomplete="off"
         />
         <div id="eeg-bridge-status" aria-live="polite">
@@ -3145,7 +3143,7 @@
         stimulus: "gate",
         stimulusPlural: "gates",
       };
-      // Keep the visual field quiet for EEG acquisition: no weapon, shake, or particle feedback.
+      // Keep response feedback quiet for EEG acquisition: no flash, shake, or particles.
       const EEG_FOCUSED_MODE = true;
 
       function tutorialTrialCount(N) {
@@ -4309,11 +4307,12 @@
       const CW = GATE_INNER_W + 0.42,
         CH = 10.8;
       const PAINT_Z0 = 6.4,
-        PAINT_SPACING = 7.2,
+        PAINT_SPACING = 7.8,
         CORRIDOR_TAIL = 18,
         REVEAL_DIST = 6.2,
         GATE_FORWARD_BLOCK = 3.0;
       let worldGrp = null;
+      let nightSkyCanvas = null;
       const DM = new THREE.Object3D();
 
       function disposeGrp(grp) {
@@ -4367,7 +4366,7 @@
         skyCtx.fillRect(0, S * 0.55, S, S * 0.45);
 
         // Layered nebula veils.
-        for (let n = 0; n < 22; n++) {
+        for (let n = 0; n < 12; n++) {
           const nx = skyHash(n * 19 + 2) * S;
           const ny = skyHash(n * 23 + 5) * S * 0.68;
           const nr = (90 + skyHash(n * 31 + 7) * 280) * (S / 2048);
@@ -4440,7 +4439,7 @@
         }
 
         // Dense star field: tiny dust → bright jewels with soft halos.
-        const starCount = 3200;
+        const starCount = 2200;
         const scale = S / 1024;
         for (let i = 0; i < starCount; i++) {
           const x = Math.floor(skyHash(i * 3 + 1) * S);
@@ -4598,8 +4597,9 @@
 
         // Night desert sky dome - high-res procedural texture (fully offline).
         const skyS = 2048;
+        if (!nightSkyCanvas) nightSkyCanvas = buildNightSkyTexture(skyS);
         const skyMat = new THREE.MeshBasicMaterial({
-          map: texFinish(new THREE.CanvasTexture(buildNightSkyTexture(skyS))),
+          map: texFinish(new THREE.CanvasTexture(nightSkyCanvas)),
           side: THREE.BackSide,
           fog: false,
         });
@@ -4627,68 +4627,6 @@
         moonMesh.position.copy(skyCenter).addScaledVector(moonDir, skyR * 0.88);
         moonMesh.lookAt(0, EYE_HEIGHT, cZ0);
         grp.add(moonMesh);
-
-        // Soft moonbeams - faint volumetric-style shafts, static.
-        const beamCanvas = document.createElement("canvas");
-        beamCanvas.width = 64;
-        beamCanvas.height = 256;
-        const beamCtx = beamCanvas.getContext("2d");
-        const beamGrad = beamCtx.createLinearGradient(0, 0, 0, 256);
-        beamGrad.addColorStop(0, "rgba(220,235,255,0.22)");
-        beamGrad.addColorStop(0.25, "rgba(180,210,250,0.1)");
-        beamGrad.addColorStop(0.55, "rgba(160,195,240,0.04)");
-        beamGrad.addColorStop(1, "rgba(150,185,235,0)");
-        beamCtx.fillStyle = beamGrad;
-        beamCtx.fillRect(0, 0, 64, 256);
-        // Soft side falloff so shafts look cylindrical, not flat cards.
-        const beamSide = beamCtx.createLinearGradient(0, 0, 64, 0);
-        beamSide.addColorStop(0, "rgba(0,0,0,0.55)");
-        beamSide.addColorStop(0.35, "rgba(0,0,0,0)");
-        beamSide.addColorStop(0.65, "rgba(0,0,0,0)");
-        beamSide.addColorStop(1, "rgba(0,0,0,0.55)");
-        beamCtx.globalCompositeOperation = "destination-out";
-        beamCtx.fillStyle = beamSide;
-        beamCtx.fillRect(0, 0, 64, 256);
-        beamCtx.globalCompositeOperation = "source-over";
-        const beamTex = texFinish(new THREE.CanvasTexture(beamCanvas));
-        const beamMat = new THREE.MeshBasicMaterial({
-          map: beamTex,
-          transparent: true,
-          depthWrite: false,
-          fog: false,
-          side: THREE.DoubleSide,
-          opacity: 0.85,
-        });
-        for (let b = 0; b < 5; b++) {
-          const beam = new THREE.Mesh(new THREE.PlaneGeometry(14 + b * 6, 52 + b * 7), beamMat);
-          const spread = (b - 2) * 0.18;
-          beam.position
-            .copy(skyCenter)
-            .addScaledVector(moonDir, skyR * 0.5)
-            .add(new THREE.Vector3(spread * 16, -8 - b * 2.2, spread * 9));
-          beam.lookAt(0, 0, cZ0 - cLen * 0.32);
-          beam.rotation.z += spread * 0.35;
-          grp.add(beam);
-        }
-
-        // Layered horizon mist: cool upper haze + warm sand glow.
-        function addHorizonMist(inner, outer, color, opacity, y) {
-          const mistMat = new THREE.MeshBasicMaterial({
-            color,
-            transparent: true,
-            opacity,
-            depthWrite: false,
-            fog: false,
-            side: THREE.DoubleSide,
-          });
-          const mist = new THREE.Mesh(new THREE.RingGeometry(skyR * inner, skyR * outer, 64, 1), mistMat);
-          mist.rotation.x = -Math.PI / 2;
-          mist.position.set(skyCenter.x, y, skyCenter.z);
-          grp.add(mist);
-        }
-        addHorizonMist(0.5, 0.78, 0x2a2848, 0.16, 1.2);
-        addHorizonMist(0.62, 0.94, 0x3a3048, 0.2, 0.35);
-        addHorizonMist(0.72, 0.98, 0x6a4830, 0.12, 0.08);
 
         // Layered dune silhouettes - far ridge then nearer hills.
         function addDuneRing(count, radiusFactor, heightBase, heightVar, color, ySink) {
@@ -4870,10 +4808,10 @@
         }
 
         // Memory gates: carved sandstone ring + gold inlay + recessed backer + glyph.
-        const frameOuterR = 2.78;
-        const frameInnerR = 2.48;
+        const frameOuterR = 1.9;
+        const frameInnerR = 1.64;
         const backerGeo = new THREE.CircleGeometry(frameInnerR - 0.03, 48);
-        const glyphGeo = new THREE.PlaneGeometry(GLYPH_PLANE_SIZE, GLYPH_PLANE_SIZE);
+        const glyphGeo = new THREE.PlaneGeometry(GLYPH_PLANE_SIZE * 0.8, GLYPH_PLANE_SIZE * 0.8);
         const gateBackerMat = new THREE.MeshStandardMaterial({
           color: 0x241a10,
           emissive: 0x0a0804,
@@ -4882,7 +4820,7 @@
           side: THREE.DoubleSide,
         });
         const glyphFallbackMat = new THREE.MeshBasicMaterial({ visible: false });
-        const gateCenterY = 2.62;
+        const gateCenterY = 2.0;
         const ringFaceGeo = new THREE.RingGeometry(frameInnerR, frameOuterR, 64);
         const ringOuterGeo = new THREE.TorusGeometry(
           (frameOuterR + frameInnerR) * 0.5,
@@ -5266,6 +5204,8 @@
       const EYE_HEIGHT = 1.78;
       function moveCam(dt, b) {
         if (screenshotFrozen) return;
+        const startX = cam.position.x;
+        const startZ = cam.position.z;
         const sy = Math.sin(euler.y),
           cy = Math.cos(euler.y);
         const sprint = KEYS["ShiftLeft"] || KEYS["ShiftRight"];
@@ -5298,6 +5238,7 @@
           cam.position.z = gateZMin;
         }
         cam.position.z = Math.max(b.z0, Math.min(b.z1, cam.position.z));
+        moved = moved && Math.hypot(cam.position.x - startX, cam.position.z - startZ) > 0.0001;
         tickFootsteps(dt, moved, sprint);
       }
 
@@ -5316,9 +5257,12 @@
       scene.add(cam);
 
       (function buildGun3D() {
-        const metalDark = metalPhong(TX_METAL_DARK, 0x2a2018, 38, 0.042);
-        const metalMid = metalPhong(TX_METAL_MID, 0x443628, 52, 0.036);
-        const metalLt = metalPhong(TX_METAL_LT, 0x554433, 58, 0.032);
+        const metalDark = metalPhong(TX_METAL_DARK, 0x49301d, 48, 0.025);
+        const metalMid = metalPhong(TX_METAL_MID, 0x977247, 72, 0.02);
+        const metalLt = metalPhong(TX_METAL_LT, 0xc59a5a, 84, 0.016);
+        metalDark.emissive.setHex(0x120a04);
+        metalMid.emissive.setHex(0x241707);
+        metalLt.emissive.setHex(0x30200b);
         const wood = tmat(TX_WOOD, BUMP_WALL, 1, 2.4, {
           specular: 0x181008,
           shininess: 16,
@@ -5329,6 +5273,8 @@
           shininess: 20,
           bumpScale: 0.02,
         });
+        wood.emissive.setHex(0x241308);
+        woodLt.emissive.setHex(0x2d1a0d);
         const tg = TX_GOLD.clone();
         tg.repeat.set(1, 1);
         tg.needsUpdate = true;
@@ -5342,30 +5288,33 @@
           color: 0xffffff,
           specular: 0x887755,
           shininess: 72,
-          emissive: 0x3a2818,
+          emissive: 0x22170b,
         });
 
-        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, 0.52, 16), metalMid);
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.019, 0.52, 16), metalMid);
         barrel.rotation.x = Math.PI / 2;
         barrel.position.set(0, 0, -0.26);
         gunGroup.add(barrel);
         const barrelInner = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.008, 0.008, 0.53, 12),
+          new THREE.CylinderGeometry(0.009, 0.009, 0.53, 12),
           new THREE.MeshBasicMaterial({ color: 0x060402 }),
         );
         barrelInner.rotation.x = Math.PI / 2;
         barrelInner.position.set(0, 0, -0.265);
         gunGroup.add(barrelInner);
         const barrelTip = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.017, 0.012, 0.04, 16),
+          new THREE.CylinderGeometry(0.021, 0.017, 0.04, 16),
           metalDark,
         );
         barrelTip.rotation.x = Math.PI / 2;
         barrelTip.position.set(0, 0, -0.52);
         gunGroup.add(barrelTip);
-        const muzzleRing = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.004, 6, 12), gold);
+        const muzzleRing = new THREE.Mesh(new THREE.TorusGeometry(0.021, 0.003, 6, 16), gold);
         muzzleRing.position.set(0, 0, -0.53);
         gunGroup.add(muzzleRing);
+        const barrelRib = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.008, 0.39), metalDark);
+        barrelRib.position.set(0, 0.019, -0.29);
+        gunGroup.add(barrelRib);
         const cylinder = new THREE.Mesh(
           new THREE.CylinderGeometry(0.028, 0.028, 0.05, 16),
           metalMid,
@@ -5381,19 +5330,60 @@
         cylCap2.rotation.y = -Math.PI / 2;
         cylCap2.position.set(-0.026, 0.005, -0.08);
         gunGroup.add(cylCap2);
-        for (let c = 0; c < 6; c++) {
-          const a = (c / 6) * Math.PI * 2;
-          const ch = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.006, 0.006, 0.052, 6),
-            new THREE.MeshBasicMaterial({ color: 0x0a0804 }),
-          );
-          ch.rotation.z = Math.PI / 2;
-          ch.position.set(Math.sin(a) * 0.016, 0.005 + Math.cos(a) * 0.016, -0.08);
-          gunGroup.add(ch);
+        const chamberFace = new THREE.MeshBasicMaterial({ color: 0x101318 });
+        const chamberGeometry = new THREE.CircleGeometry(0.0045, 8);
+        for (const side of [-1, 1]) {
+          for (let c = 0; c < 6; c++) {
+            const angle = (c / 6) * Math.PI * 2;
+            const chamber = new THREE.Mesh(chamberGeometry, chamberFace);
+            chamber.rotation.y = side * Math.PI / 2;
+            chamber.position.set(side * 0.027, 0.005 + Math.sin(angle) * 0.019, -0.08 + Math.cos(angle) * 0.019);
+            gunGroup.add(chamber);
+          }
         }
-        const body = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.055, 0.16), metalLt);
-        body.position.set(0, -0.01, -0.06);
+        const receiverShape = new THREE.Shape();
+        receiverShape.moveTo(-0.035, -0.035);
+        receiverShape.lineTo(0.035, -0.035);
+        receiverShape.lineTo(0.035, 0.009);
+        receiverShape.lineTo(0.025, 0.025);
+        receiverShape.lineTo(-0.025, 0.025);
+        receiverShape.lineTo(-0.035, 0.009);
+        receiverShape.closePath();
+        const receiverGeometry = new THREE.ExtrudeGeometry(receiverShape, {
+          depth: 0.15, bevelEnabled: true, bevelThickness: 0.004,
+          bevelSize: 0.004, bevelSegments: 1, steps: 1,
+        });
+        const body = new THREE.Mesh(receiverGeometry, metalLt);
+        body.position.z = -0.135;
         gunGroup.add(body);
+        const lapis = new THREE.MeshPhongMaterial({
+          color: 0x12556a,
+          emissive: 0x08232a,
+          specular: 0x9bc6bd,
+          shininess: 68,
+        });
+        for (const side of [-1, 1]) {
+          const plate = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.035, 0.115), lapis);
+          plate.position.set(side * 0.037, -0.008, -0.06);
+          gunGroup.add(plate);
+          const emblem = new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.002, 6, 12), gold);
+          emblem.rotation.y = Math.PI / 2;
+          emblem.position.set(side * 0.04, -0.008, -0.06);
+          gunGroup.add(emblem);
+          const scarab = new THREE.Mesh(
+            new THREE.SphereGeometry(0.007, 8, 6),
+            new THREE.MeshPhongMaterial({
+              color: 0x45a89a,
+              emissive: 0x123a30,
+              specular: 0xd6c08a,
+              shininess: 82,
+            }),
+          );
+          scarab.scale.set(0.72, 1.25, 1);
+          scarab.rotation.y = Math.PI / 2;
+          scarab.position.set(side * 0.043, -0.008, -0.06);
+          gunGroup.add(scarab);
+        }
         const bodyTop = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.015, 0.18), metalMid);
         bodyTop.position.set(0, 0.02, -0.07);
         gunGroup.add(bodyTop);
@@ -5412,7 +5402,18 @@
         guard.rotation.x = Math.PI;
         guard.rotation.y = Math.PI / 2;
         gunGroup.add(guard);
-        const grip = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.1, 0.04), wood);
+        const gripShape = new THREE.Shape();
+        gripShape.moveTo(-0.025, 0.05);
+        gripShape.lineTo(0.025, 0.05);
+        gripShape.quadraticCurveTo(0.03, -0.004, 0.021, -0.046);
+        gripShape.quadraticCurveTo(0, -0.057, -0.021, -0.046);
+        gripShape.quadraticCurveTo(-0.03, -0.004, -0.025, 0.05);
+        const gripGeometry = new THREE.ExtrudeGeometry(gripShape, {
+          depth: 0.04, bevelEnabled: true, bevelThickness: 0.003,
+          bevelSize: 0.003, bevelSegments: 1, steps: 1,
+        });
+        gripGeometry.translate(0, 0, -0.02);
+        const grip = new THREE.Mesh(gripGeometry, wood);
         grip.position.set(0, -0.085, 0.015);
         grip.rotation.x = -0.22;
         gunGroup.add(grip);
@@ -5444,6 +5445,7 @@
         rearNotch.position.set(0, 0.032, -0.04);
         gunGroup.add(rearNotch);
         gunGroup.position.set(0.22, -0.18, -0.32);
+        gunGroup.scale.setScalar(0.9);
         gunGroup.rotation.set(0, 0, 0);
       })();
 
@@ -5524,7 +5526,7 @@
       }
 
       function drawGun(t) {
-        if (EEG_FOCUSED_MODE || game.phase !== "corridor") {
+        if (game.phase !== "corridor") {
           gunGroup.visible = false;
           recoil = Math.max(0, recoil - 0.08);
           mflash = Math.max(0, mflash - 0.1);
@@ -5538,7 +5540,7 @@
         const kickZ = recoil * 0.06,
           kickR = recoil * 0.08;
         recoil = Math.max(0, recoil - 0.06);
-        gunGroup.position.set(0.22, -0.18 + bob, -0.32 + kickZ);
+        gunGroup.position.set(0.23, -0.16 + bob, -0.36 + kickZ);
         gunGroup.rotation.set(-kickR * 0.5, 0, kickR * 0.3);
         if (mflash > 0) {
           muzzleFlash.visible = true;
@@ -5653,9 +5655,10 @@
         }
       }
 
-      const MARKER_PROTOCOL_VERSION = 3;
+      // LSL wire samples are strict two-digit ASCII ("01".."99"); see lsl_marker_bridge.format_marker.
+      const MARKER_PROTOCOL_VERSION = 5;
       const MARKER_CODES = {
-        SESSION_START: 1,
+        SESSION_START: 1, // LSL sample "01"
         STIM_ONSET: 10,
         STIM_OBSERVE: 11,
         RESP_MATCH: 20,
@@ -5668,11 +5671,16 @@
         PAUSE_OFF: 61,
       };
       const markerLog = [];
+      function restoreMarkerLog(entries) {
+        markerLog.length = 0;
+        if (Array.isArray(entries)) markerLog.push(...entries);
+      }
       let sessionPerfOrigin = 0;
       const eegBridge = {
         ws: null,
         url: "ws://127.0.0.1:8765",
         connected: false,
+        invalidUrl: false,
         reconnectTimer: null,
       };
 
@@ -5690,7 +5698,9 @@
           return;
         }
         dot.className = eegBridge.connected ? "on" : "";
-        text.textContent = eegBridge.connected
+        text.textContent = eegBridge.invalidUrl
+          ? "LSL bridge URL must use localhost or loopback"
+          : eegBridge.connected
           ? "LSL bridge connected"
           : "LSL bridge offline - run lsl_marker_bridge.py";
       }
@@ -5701,16 +5711,35 @@
         return raw || "ws://127.0.0.1:8765";
       }
 
+      function isLocalEegBridgeUrl(value) {
+        try {
+          const url = new URL(value);
+          return ["ws:", "wss:"].includes(url.protocol) &&
+            ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname.toLowerCase());
+        } catch (e) {
+          return false;
+        }
+      }
+
       function connectEegBridge() {
         if (!accessibility.eegmarkers) {
           syncEegBridgeStatus();
           return;
         }
+        clearTimeout(eegBridge.reconnectTimer);
+        eegBridge.reconnectTimer = null;
         const url = readEegBridgeUrl();
+        if (!isLocalEegBridgeUrl(url)) {
+          if (eegBridge.ws) eegBridge.ws.close();
+          eegBridge.ws = null;
+          eegBridge.connected = false;
+          eegBridge.invalidUrl = true;
+          syncEegBridgeStatus();
+          return;
+        }
+        eegBridge.invalidUrl = false;
         eegBridge.url = url;
-        try {
-          localStorage.setItem("glyphmind_eeg_url", url);
-        } catch (e) {}
+        eegBridge.connected = false;
         if (eegBridge.ws) {
           try {
             eegBridge.ws.close();
@@ -5727,10 +5756,12 @@
         }
         eegBridge.ws = ws;
         ws.addEventListener("open", () => {
+          if (eegBridge.ws !== ws) return;
           eegBridge.connected = true;
           syncEegBridgeStatus();
         });
         ws.addEventListener("close", () => {
+          if (eegBridge.ws !== ws) return;
           eegBridge.connected = false;
           eegBridge.ws = null;
           syncEegBridgeStatus();
@@ -5740,6 +5771,7 @@
           }
         });
         ws.addEventListener("error", () => {
+          if (eegBridge.ws !== ws) return;
           eegBridge.connected = false;
           syncEegBridgeStatus();
         });
@@ -5748,7 +5780,9 @@
       function sendEegMarker(code, extra = {}) {
         const perfMs = performance.now();
         const evt = {
+          ...extra,
           type: "marker",
+          eventIndex: markerLog.length + 1,
           code,
           label: markerLabel(code),
           perfMs,
@@ -5759,7 +5793,6 @@
           block: logger.block,
           protocolId: GAME.protocolId,
           markerProtocolVersion: MARKER_PROTOCOL_VERSION,
-          ...extra,
         };
         const delivered =
           !!(accessibility.eegmarkers && eegBridge.ws && eegBridge.connected);
@@ -6366,10 +6399,10 @@
             ["protocolId", GAME.protocolId],
             ["displayTitle", GAME.title],
             ["exportedAt", exportTime],
+            ["recoveredAfterReload", opts.recoveredAfterReload ? 1 : 0],
             ["sessionStartISO", sessionStartISO],
             ["sessionPerfOriginMs", sessionPerfOrigin ? Math.round(sessionPerfOrigin) : ""],
             ["markerProtocolVersion", MARKER_PROTOCOL_VERSION],
-            ["eegBridgeUrl", readEegBridgeUrl()],
             ["eegMarkersEnabled", accessibility.eegmarkers ? 1 : 0],
             ["photodiodeEnabled", accessibility.photodiode ? 1 : 0],
             ["photodiodeStimPattern", "stim_long_120"],
@@ -6401,6 +6434,7 @@
           XLSX.utils.book_append_sheet(workbook, metaSheet, "Meta");
 
           const eventHeaders = [
+            "eventIndex",
             "code",
             "label",
             "perfMs",
@@ -6415,9 +6449,11 @@
             "photodiodePattern",
             "rtMs",
             "delivered",
+            "discarded",
             "extra",
           ];
           const eventRows = markerLog.map((e) => [
+            e.eventIndex != null ? e.eventIndex : "",
             e.code,
             e.label,
             Math.round(e.perfMs || 0),
@@ -6432,6 +6468,7 @@
             e.photodiodePattern || "",
             e.rtMs != null ? e.rtMs : "",
             e.delivered != null ? e.delivered : "",
+            e.discarded ? 1 : 0,
             e.extra || "",
           ]);
           const eventsSheet = XLSX.utils.aoa_to_sheet([eventHeaders, ...eventRows]);
@@ -6478,24 +6515,34 @@
                 condition: logger.condition,
                 trials: logger.trials,
                 sessionStart: logger.sessionStart,
+                sessionPerfOriginMs: sessionPerfOrigin,
                 exported: logger.exported,
                 block: logger.block,
                 orderKey: selectedOrderKey,
+                markerLog: markerLog.slice(),
               }
             : null;
         const prevOrderKey = selectedOrderKey;
+        const prevPerfOrigin = sessionPerfOrigin;
 
         logger.pid = snapshot.pid || "";
         logger.sid = snapshot.sid || "";
         logger.condition = snapshot.condition || logger.condition;
         logger.trials = snapshot.trials;
+        restoreMarkerLog(snapshot.markerLog);
         logger.sessionStart = snapshot.sessionStart || Date.now();
+        sessionPerfOrigin = snapshot.sessionPerfOriginMs || 0;
         logger.block = snapshot.block || 1;
         if (snapshot.orderKey && BLOCK_ORDERS[snapshot.orderKey]) {
           applyOrderKey(snapshot.orderKey);
         }
 
-        const ok = logger.exportXLSX({ silent: true, markExported: false, persist: false });
+        const ok = logger.exportXLSX({
+          silent: true,
+          markExported: false,
+          persist: false,
+          recoveredAfterReload: true,
+        });
 
         if (backup) {
           logger.pid = backup.pid;
@@ -6503,18 +6550,28 @@
           logger.condition = backup.condition;
           logger.trials = backup.trials;
           logger.sessionStart = backup.sessionStart;
+          sessionPerfOrigin = backup.sessionPerfOriginMs;
           logger.exported = backup.exported;
           logger.block = backup.block;
+          restoreMarkerLog(backup.markerLog);
           applyOrderKey(backup.orderKey);
         } else {
           logger.trials = [];
+          restoreMarkerLog([]);
           logger.exported = false;
           logger.block = 1;
+          sessionPerfOrigin = prevPerfOrigin;
           applyOrderKey(prevOrderKey);
         }
 
         if (ok) {
-          showExportToast("Recovered data downloaded.");
+          logger.trials = [];
+          logger.exported = false;
+          logger.block = 1;
+          sessionPerfOrigin = 0;
+          markerLog.length = 0;
+          clearSessionSnapshot();
+          showExportToast("Recovered data downloaded. Start a new session.");
         } else {
           alert("Could not download recovered data.");
         }
@@ -6523,9 +6580,9 @@
 
       function setReloadWarnRecoveryActions(hasSnapshot) {
         const downloadBtn = $("reload-warn-download");
-        const restoreBtn = $("reload-warn-restore");
+        const restartBtn = $("reload-warn-dismiss");
         if (downloadBtn) downloadBtn.hidden = !hasSnapshot;
-        if (restoreBtn) restoreBtn.hidden = !hasSnapshot;
+        if (restartBtn) restartBtn.hidden = hasSnapshot;
       }
 
       function downloadSessionData(opts = {}) {
@@ -6587,9 +6644,11 @@
             condition: logger.condition,
             block: logger.block,
             sessionStart: logger.sessionStart,
+            sessionPerfOriginMs: sessionPerfOrigin,
             exported: logger.exported,
             orderKey: selectedOrderKey,
             trials: logger.trials,
+            markerLog,
             practiceCompleted: { ...game.practiceCompleted },
             practiceStats: { ...game.practiceStats },
             at: Date.now(),
@@ -6628,54 +6687,15 @@
         }
       }
 
-      function restoreSessionSnapshot() {
-        const data = readSessionSnapshot();
-        if (!data) return false;
-        logger.pid = data.pid || "";
-        logger.sid = data.sid || "";
-        logger.condition = data.condition || logger.condition;
-        logger.block = data.block || 1;
-        logger.sessionStart = data.sessionStart || Date.now();
-        logger.exported = !!data.exported;
-        logger.trials = data.trials;
-        const pidInput = $("tt-pid");
-        if (pidInput) applyPidToInput(logger.pid);
-        const sidNum = parseInt(logger.sid, 10);
-        if ([1, 2, 3].includes(sidNum)) applySessionNum(sidNum);
-        document.querySelectorAll(".stim-btn").forEach((b) => b.classList.remove("on"));
-        const stimBtn = $("stim-" + logger.condition);
-        if (stimBtn) stimBtn.classList.add("on");
-        if (data.orderKey && BLOCK_ORDERS[data.orderKey]) {
-          applyOrderKey(data.orderKey);
-        }
-        if (data.practiceCompleted) {
-          game.practiceCompleted = { 1: !!data.practiceCompleted[1], 2: !!data.practiceCompleted[2] };
-        }
-        if (data.practiceStats) {
-          game.practiceStats = {
-            1: { correct: 0, responded: 0, ...(data.practiceStats[1] || {}) },
-            2: { correct: 0, responded: 0, ...(data.practiceStats[2] || {}) },
-          };
-        }
-        game.N = selectedOrder[Math.max(0, logger.block - 1)] || selectedOrder[0];
-        nBackLevel.textContent = `N-BACK: ${game.N}`;
-        syncPauseMenuPid();
-        $("reload-warn")?.classList.remove("show");
-        return true;
-      }
-
       function showReloadDataBannerIfNeeded() {
         if (logger.trials.length) return;
         const snapshot = readSessionSnapshot();
         const txt = $("reload-warn-txt");
         if (!txt) return;
         if (snapshot) {
-          txt.innerHTML =
-            "<b>Saved session found in this browser.</b> Participant <b>" +
-            (snapshot.pid || "?") +
-            "</b>, <b>" +
-            snapshot.trials.length +
-            "</b> trial rows. <b>DOWNLOAD DATA</b> to save the file, or <b>RESTORE DATA</b> to continue the session.";
+          txt.textContent =
+            `Saved session found in this browser. Participant ${snapshot.pid || "?"}, ` +
+            `${snapshot.trials.length} trial rows. Download this partial data, then start a new session.`;
           setReloadWarnRecoveryActions(true);
           $("reload-warn")?.classList.add("show");
           return;
@@ -6695,12 +6715,9 @@
           sessionStorage.removeItem(SESSION_GUARD_KEY);
           return;
         }
-        txt.innerHTML =
-          "<b>Reload may have cleared unsaved data.</b> Last session: <b>" +
-          (info.pid || "?") +
-          "</b>, " +
-          (info.rows || "?") +
-          " rows (no full snapshot; finish session and download at the end).";
+        txt.textContent =
+          `Reload may have cleared unsaved data. Last session: ${info.pid || "?"}, ` +
+          `${info.rows || "?"} rows. No recoverable data snapshot exists; start a new session and record the interruption.`;
         $("reload-warn")?.classList.add("show");
       }
 
@@ -6721,7 +6738,7 @@
       }
 
       function sanitizePidInput(raw) {
-        return String(raw || "").replace(/[\r\n\t]/g, "").slice(0, 32);
+        return String(raw || "").replace(/[\u0000-\u001f\u007f<>]/g, "").slice(0, 32);
       }
 
       function formatPid(raw) {
@@ -7049,6 +7066,11 @@
 
         if (game.isPracticePhase) {
           if (!confirm(`Restart ${game.N}-back practice (${PRACTICE_TRIALS} gates)?`)) return;
+          for (const event of markerLog) {
+            if (event.block === logger.block && event.trialType === "practice") {
+              event.discarded = 1;
+            }
+          }
           game.practiceCompleted[logger.block] = false;
           game.resetPracticeStats(logger.block);
           PAUSE_MENU.classList.remove("show");
@@ -7062,6 +7084,13 @@
         const n = logger.getScoredTrials(logger.block).length;
         const restartMsg = `Restart Block ${logger.block} scored run? Drops ${n} scored/warmup rows.`;
         if (n && !confirm(restartMsg)) return;
+        for (const event of markerLog) {
+          if (event.block === logger.block && event.trialType !== "practice" &&
+              [MARKER_CODES.STIM_ONSET, MARKER_CODES.STIM_OBSERVE,
+               MARKER_CODES.RESP_MATCH, MARKER_CODES.RESP_NO_MATCH].includes(event.code)) {
+            event.discarded = 1;
+          }
+        }
         logger.trials = logger.trials.filter(
           (t) =>
             !(
@@ -8952,8 +8981,8 @@
 
         if (game.phase === "corridor") {
           updateBullets(dt);
-          if (!EEG_FOCUSED_MODE) drawGun(t);
         }
+        drawGun(t);
         updateFXParticles(dt);
         if (showWorld) {
           MoonGradeShader.uniforms.time.value = t * 0.001;
@@ -9567,8 +9596,8 @@
         cutsceneKhenu.classList.add("on");
         cutsceneKhenu.style.display = "";
         cutsceneText.innerHTML =
-          `<b>${GAME.guide}:</b> You have entered the <b>${GAME.ruins}</b>.` +
-          "<br><br>Moonlight holds the avenue still, as it has for centuries.";
+          `<b>${GAME.guide}:</b> The <b>${GAME.ruins}</b> have a problem: their gates have forgotten their own symbols.` +
+          "<br><br>Help me remember the pattern before the moon leaves us in the dark.";
         $("cs-continue").style.display = "block";
         cutsceneProgressBar.style.width = "72%";
         drawCsKhenu("gesture", true);
@@ -9591,16 +9620,16 @@
 
           // Moonlit arrival - written as expedition prose, not system boot text.
           cutsceneProgressBar.style.width = "6%";
-          await typeLine("The wind falls quiet over the western desert...", "sys", 34);
+          await typeLine("The desert goes quiet. Even the wind is listening...", "sys", 34);
           cutsceneProgressBar.style.width = "14%";
           await csWait(520);
-          await typeLine("Footsteps find the old paving of the Avenue of Echoes.", "", 32);
+          await typeLine("Your footsteps wake the old paving of the Avenue of Echoes.", "", 32);
           cutsceneProgressBar.style.width = "24%";
           await csWait(560);
           await typeLine(`${GAME.ruins} rise ahead, washed in pale moonlight.`, "", 30);
           cutsceneProgressBar.style.width = "36%";
           await csWait(620);
-          await typeLine("Memory gates stand along the causeway, waiting.", "warn", 32);
+          await typeLine("Ahead, the memory gates glow like a challenge.", "warn", 32);
           cutsceneProgressBar.style.width = "46%";
           await csWait(680);
           await typeLine(`A figure waits among the pillars - ${GAME.guide}.`, "err", 34);
@@ -9636,9 +9665,9 @@
 
           drawCsKhenu("bow", true);
           await typeDialogue(
-            `You have entered the <b>${GAME.ruins}</b>.` +
+            `"At last," says ${GAME.guide}. "Someone who can help me read the <b>${GAME.ruins}</b>."` +
               "<br><br>" +
-              `Moonlight holds the ${GAME.avenue.toLowerCase()} still, as it has for centuries.`,
+              `The gates have begun repeating themselves. The trick is knowing <b>when</b>.`,
           );
           await waitForInput();
           if (!csActive) {
@@ -9649,9 +9678,9 @@
           cutsceneProgressBar.style.width = "78%";
           drawCsKhenu("gesture", true);
           await typeDialogue(
-            "The glyphs ahead are markers in a <span class=\"highlight\">memory sequence</span>." +
+            "Each glyph is a clue in a <span class=\"highlight\">memory sequence</span>." +
               "<br><br>" +
-              "Keep your gaze steady. Remember the symbol, choose MATCH or NO MATCH, then continue.",
+              "Watch closely. Remember the symbol, choose MATCH or NO MATCH, and see if you can outwit the gates.",
           );
           await waitForInput();
           if (!csActive) {
@@ -9843,9 +9872,7 @@
         resetParticipantId();
         showReloadDataBannerIfNeeded();
         try {
-          const savedEegUrl = localStorage.getItem("glyphmind_eeg_url");
-          const eegUrlEl = $("tt-eeg-url");
-          if (savedEegUrl && eegUrlEl) eegUrlEl.value = savedEegUrl;
+          localStorage.removeItem("glyphmind_eeg_url");
         } catch (e) {}
         connectEegBridge();
         const eegUrlInput = $("tt-eeg-url");
@@ -10035,20 +10062,6 @@
         if (logger.trials.length) syncSessionGuard();
       });
 
-      const reloadWarnRestore = $("reload-warn-restore");
-      if (reloadWarnRestore) {
-        reloadWarnRestore.addEventListener("click", function () {
-          if (restoreSessionSnapshot()) {
-            alert(
-              "Session data restored (" +
-                logger.trials.length +
-                " rows). Finish the session and download from the end screen.",
-            );
-          } else {
-            alert("No restorable snapshot found.");
-          }
-        });
-      }
       const reloadWarnDownload = $("reload-warn-download");
       if (reloadWarnDownload) {
         reloadWarnDownload.addEventListener("click", function () {
@@ -10058,7 +10071,12 @@
       const reloadWarnDismiss = $("reload-warn-dismiss");
       if (reloadWarnDismiss) {
         reloadWarnDismiss.addEventListener("click", function () {
+          if (readSessionSnapshot()) {
+            alert("Download the recovered data before starting a new session.");
+            return;
+          }
           clearSessionSnapshot();
+          showExportToast("Previous session data could not be recovered. Start a new session.");
         });
       }
     </script>

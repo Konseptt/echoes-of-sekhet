@@ -1,113 +1,54 @@
-"""Plot EEG from a LabRecorder .xdf (pyxdf + MNE).
+"""Plot EEG from a LabRecorder .xdf (pyxdf + MNE) with named game markers.
 
 Usage:
-  python plot_xdf.py
   python plot_xdf.py path/to/recording.xdf
 """
 from __future__ import annotations
 
+import argparse
 import sys
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
-import pyxdf
-import mne
 
-DEFAULT_XDF = Path(
-    r"C:\Users\Ranjan\Documents\CurrentStudy\sub-P001\ses-S001\eeg"
-    r"\sub-P001_ses-S001_task-Default_run-001_eeg.xdf"
-)
+sys.path.insert(0, str(Path(__file__).resolve().parent / "scripts"))
+from convert_xdf_to_eeg import load_xdf_as_raw  # noqa: E402
+from marker_labels import marker_name  # noqa: E402
 
-ACTICAP_32 = [
-    "Fp1", "Fp2", "F3", "F4", "C3", "C4", "P3", "P4",
-    "O1", "O2", "F7", "F8", "T7", "T8", "P7", "P8",
-    "Fz", "Cz", "Pz", "Oz", "FC1", "FC2", "CP1", "CP2",
-    "FC5", "FC6", "CP5", "CP6", "TP9", "TP10", "POz", "ECG"
-]
+
+def name_markers(raw) -> Counter:
+    """Show marker names in the plot; the XDF keeps its numeric codes."""
+    codes = set(raw.annotations.description)
+    raw.annotations.rename({str(c): marker_name(c) for c in codes if marker_name(c)})
+    return Counter(str(d) for d in raw.annotations.description)
 
 
 def main() -> None:
-    path = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_XDF
-    if not path.is_file():
-        raise SystemExit(f"XDF not found: {path}")
+    parser = argparse.ArgumentParser(description="Plot EEG from a LabRecorder XDF file")
+    parser.add_argument("xdf_file", type=Path, help="Path to the recording XDF")
+    parser.add_argument("--eeg-name", default="", help="Exact EEG stream name when the XDF contains more than one")
+    args = parser.parse_args()
 
-    streams, _ = pyxdf.load_xdf(str(path))
-
-    print("Streams found:")
-    for s in streams:
-        name = s["info"]["name"][0]
-        stype = s["info"]["type"][0]
-        n = s["time_series"].shape[0] if hasattr(s["time_series"], "shape") else len(s["time_series"])
-        print(f"  {name} | {stype} | samples={n}")
-
-    eeg_streams = [s for s in streams if s["info"]["type"][0] == "EEG"]
-    if not eeg_streams:
-        raise SystemExit(
-            "No EEG stream in this XDF. "
-            "Markers-only recording (BrainVision LSL Connector was not selected/recording)."
-        )
-
-    eeg = eeg_streams[0]
-    data = np.asarray(eeg["time_series"]).T  # channels x samples
-    sfreq = float(eeg["info"]["nominal_srate"][0] or 0.0)
-    if sfreq <= 0:
-        raise SystemExit("EEG stream has no valid nominal_srate")
-
-    n_ch = data.shape[0]
-
-    # Resolve channel labels
-    ch_names = []
-    try:
-        chans = eeg["info"]["desc"][0]["channels"][0]["channel"]
-        ch_names = [c["label"][0] for c in chans if c.get("label")]
-    except Exception:
-        pass
-
-    if len(ch_names) < n_ch:
-        ch_names = []
-        for i in range(n_ch):
-            if i < len(ACTICAP_32):
-                ch_names.append(ACTICAP_32[i])
-            else:
-                ch_names.append(f"AUX{i - 31}")
-
-    # Baseline correction for DC offset
-    for i in range(n_ch):
-        data[i] -= np.median(data[i])
-
-    # actiCHamp LSL is typically microvolts -> volts for MNE
-    info = mne.create_info(ch_names=ch_names, sfreq=sfreq, ch_types="eeg")
-    raw = mne.io.RawArray(data * 1e-6, info)
-
-    # Attach GLYPHMIND markers if present
-    markers = next(
-        (s for s in streams if s["info"]["name"][0] == "GLYPHMIND_Markers"),
-        None,
-    )
-    if markers is None:
-        markers = next(
-            (s for s in streams if "Marker" in s["info"]["type"][0]),
-            None,
-        )
-
-    if markers is not None and len(markers["time_stamps"]):
-        onset = np.asarray(markers["time_stamps"]) - float(eeg["time_stamps"][0])
-        desc = [str(x[0]) if isinstance(x, (list, tuple)) else str(x) for x in markers["time_series"]]
-        valid = onset >= 0
-        raw.set_annotations(mne.Annotations(
-            onset=onset[valid],
-            duration=np.zeros(np.sum(valid)),
-            description=np.asarray(desc)[valid]
-        ))
-        print(f"Markers attached: {np.sum(valid)}")
-    else:
-        print("Warning: No marker stream found in this XDF.")
-
+    raw = load_xdf_as_raw(args.xdf_file, args.eeg_name)
+    counts = name_markers(raw)
+    for name, count in sorted(counts.items()):
+        print(f"[plot] {name}: {count}")
+    if not counts:
+        print("[plot] WARNING: no game markers in this file.")
+    # Only changes what you see, the XDF stays as is. No reference on this amp, so take out the
+    # DC offset and then whatever all scalp channels share (mostly the wall outlet saying hi).
+    raw._data -= np.median(raw._data, axis=1, keepdims=True)
+    scalp = [i for i, kind in enumerate(raw.get_channel_types()) if kind == "eeg"]
+    raw._data[scalp] -= np.median(raw._data[scalp], axis=0)
     print(raw)
     raw.plot(
         duration=10,
-        n_channels=min(20, n_ch),
-        scalings=dict(eeg=80e-6),
+        n_channels=min(32, raw.info["nchan"]),
+        scalings=dict(eeg=40e-6),
+        highpass=1.0,
+        lowpass=40.0,
+        title=f"{args.xdf_file.name} - 1-40 Hz, median-referenced (display only)",
         block=True,
     )
 

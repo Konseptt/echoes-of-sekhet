@@ -29,8 +29,4 @@ assert.equal(revealBumpOverPause({ ...scenario, guard: true }), truePause,
 assert.equal(revealBumpOverPause({ ...scenario, guard: false }), truePause + 3000,
   "unguarded regression: hidden slice double-counted (guard is load-bearing)");
 
-// Non-overlap sanity: hidden while NOT paused is credited once on its own.
-function revealBumpHiddenOnly(hiddenMs) { return hiddenMs; }
-assert.equal(revealBumpHiddenOnly(1500), 1500, "hide-only credited once");
-
 console.log("pause/hide timing: hidden slice credited exactly once on overlap.");

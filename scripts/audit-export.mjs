@@ -18,25 +18,12 @@ import {
   GLYPHS,
   genSeqBlock,
   glyphIdForIndex,
+  isSessionTrialType,
+  matchCountForBlock,
   scoredCountForN,
 } from "./glyphmind-core.mjs";
 
 const PRACTICE_TRIALS = 20;
-
-function scoredCountForTrials(N, totalTrials) {
-  return totalTrials - N;
-}
-
-function matchCountForBlock(N, totalTrials = TOTAL_TRIALS) {
-  const scored = scoredCountForTrials(N, totalTrials);
-  const fullScored = scoredCountForN(N);
-  if (scored <= 0 || fullScored <= 0) return 0;
-  return Math.max(1, Math.min(scored, Math.round((MATCH_COUNT * scored) / fullScored)));
-}
-
-function isSessionTrialType(trialType) {
-  return trialType !== "practice" && trialType !== "practice_warmup";
-}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -66,7 +53,7 @@ function blank(v) {
 function asInt(v) {
   if (blank(v)) return null;
   const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : null;
+  return Number.isInteger(n) ? n : null;
 }
 
 function asStr(v) {
@@ -145,8 +132,8 @@ function auditBlock(blockNum, rows, meta, issues, options) {
   }
 
   const N = nbackFromRow(rows[0]);
-  if (N == null || N < 1) {
-    issues.push(`${prefix}: invalid nback`);
+  if (N !== 1 && N !== 3) {
+    issues.push(`${prefix}: nback must be 1 or 3`);
     return;
   }
   if (rows.some((r) => nbackFromRow(r) !== N)) {
@@ -239,7 +226,7 @@ function auditBlock(blockNum, rows, meta, issues, options) {
 
     const expectedIsMatch = cresp === 1 ? 1 : 0;
     const loggedIsMatch = asInt(row.isMatch);
-    if (loggedIsMatch != null && loggedIsMatch !== expectedIsMatch) {
+    if (loggedIsMatch !== expectedIsMatch) {
       issues.push(`${prefix} trial ${trial}: isMatch ${loggedIsMatch} != expected ${expectedIsMatch}`);
     }
 
@@ -255,6 +242,9 @@ function auditBlock(blockNum, rows, meta, issues, options) {
       );
     }
 
+    if (!blank(row.Resp) && !hasResp(row.Resp)) {
+      issues.push(`${prefix} trial ${trial}: Resp must be 1 or 2`);
+    }
     if (hasResp(row.Resp)) {
       const resp = asInt(row.Resp);
       const acc = asInt(row.ACC);
@@ -348,7 +338,7 @@ function auditPracticeBlock(blockNum, rows, issues, options) {
   if (warmupRows.length !== N) {
     issues.push(`${prefix}: expected ${N} practice_warmup rows, got ${warmupRows.length}`);
   }
-  const expectedScored = scoredCountForTrials(N, PRACTICE_TRIALS);
+  const expectedScored = scoredCountForN(N, PRACTICE_TRIALS);
   if (scoredRows.length !== expectedScored) {
     issues.push(
       `${prefix}: expected ${expectedScored} practice rows, got ${scoredRows.length}`,
@@ -417,6 +407,10 @@ export function auditExportData(trials, meta = {}, options = {}) {
   }
 
   const blockGroups = groupByBlock(trials);
+  if (options.strict && (trials.length !== TOTAL_TRIALS * 2 ||
+      blockGroups.length !== 2 || blockGroups[0][0] !== 1 || blockGroups[1][0] !== 2)) {
+    issues.push(`Complete session needs blocks 1 and 2 with ${TOTAL_TRIALS * 2} Trials rows`);
+  }
   const blockSummaries = [];
 
   for (const [blockNum, rows] of blockGroups) {
@@ -431,6 +425,10 @@ export function auditExportData(trials, meta = {}, options = {}) {
     if (sessionRows.length) {
       blockSummaries.push(auditBlock(blockNum, sessionRows, meta, issues, options));
     }
+  }
+  if (options.strict && blockSummaries.length === 2 &&
+      blockSummaries.map((block) => block?.N).sort().join(",") !== "1,3") {
+    issues.push("Complete session needs one 1-back block and one 3-back block");
   }
 
   const metaPaintings = asInt(meta.paintingsPerBlock);

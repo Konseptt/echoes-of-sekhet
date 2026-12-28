@@ -6,121 +6,17 @@ import {
   TOTAL_TRIALS,
   MATCH_COUNT,
   NON_MATCH_PAINTING_COUNT,
-  N_GLYPHS,
-  GLYPHS,
   genSeqBlock,
-  genSeqBlockSpread,
   glyphIdForIndex,
-  sequenceSeedUsesSpreadAlgorithm,
-  rngFromSeed,
-  pickObserveGlyphs,
-  pickNonMatchGlyph,
-  shuffle,
-  maxConsecutiveSameGlyph,
-  maxConsecutiveTrue,
-  MAX_CONSECUTIVE_SAME_GLYPH,
+  glyphLogFields,
+  isSessionTrialType,
+  scoredCountForN,
   refreshRunningAccuracy,
 } from "./glyphmind-core.mjs";
 import { auditExportData } from "./audit-export.mjs";
 
 const PRACTICE_TRIALS = 20;
 const TUTORIAL_TRIALS = 5;
-
-function scoredCountForN(N, totalTrials = TOTAL_TRIALS) {
-  return totalTrials - N;
-}
-
-function matchCountForBlock(N, totalTrials = TOTAL_TRIALS) {
-  const scored = scoredCountForN(N, totalTrials);
-  const fullScored = scoredCountForN(N, TOTAL_TRIALS);
-  if (scored <= 0 || fullScored <= 0) return 0;
-  return Math.max(1, Math.min(scored, Math.round((MATCH_COUNT * scored) / fullScored)));
-}
-
-function countScoredMatchesLen(sequence, N) {
-  let matches = 0;
-  for (let i = N; i < sequence.length; i++) {
-    if (
-      sequence[i] !== undefined &&
-      sequence[i - N] !== undefined &&
-      sequence[i] === sequence[i - N]
-    ) {
-      matches++;
-    }
-  }
-  return matches;
-}
-
-function buildIsMatchFlagsLen(scoredN, rng, matchTarget) {
-  const limits = [4, 5, 6, scoredN];
-  for (const maxConsecutive of limits) {
-    for (let inner = 0; inner < 48; inner++) {
-      const order = shuffle(
-        Array.from({ length: scoredN }, (_, j) => j),
-        rng,
-      );
-      const isMatch = new Array(scoredN).fill(false);
-      let placed = 0;
-      for (const j of order) {
-        if (placed >= matchTarget) break;
-        isMatch[j] = true;
-        if (maxConsecutiveTrue(isMatch) > maxConsecutive) isMatch[j] = false;
-        else placed++;
-      }
-      if (placed === matchTarget && maxConsecutiveTrue(isMatch) <= maxConsecutive) return isMatch;
-    }
-  }
-  const isMatch = new Array(scoredN).fill(false);
-  const matchable = shuffle(
-    Array.from({ length: scoredN }, (_, j) => j),
-    rng,
-  );
-  for (let i = 0; i < matchTarget; i++) isMatch[matchable[i]] = true;
-  return isMatch;
-}
-
-/** Mirrors index.html genSeqBlock(N, seed, totalTrials) for practice blocks. */
-function genSeqBlockLen(N, seed, totalTrials) {
-  if (!sequenceSeedUsesSpreadAlgorithm(seed)) {
-    return genSeqBlock(N, seed);
-  }
-  const matchTarget = matchCountForBlock(N, totalTrials);
-  const rng = rngFromSeed(seed);
-  const observeGlyphs = pickObserveGlyphs(N, rng);
-  for (let attempt = 0; attempt < 64; attempt++) {
-    const seq = new Array(totalTrials).fill(-1);
-    const scoredN = scoredCountForN(N, totalTrials);
-    for (let i = 0; i < N; i++) seq[i] = observeGlyphs[i];
-    const isMatch = buildIsMatchFlagsLen(scoredN, rng, matchTarget);
-    for (let j = 0; j < scoredN; j++) {
-      const pos = N + j;
-      const ref = seq[pos - N];
-      seq[pos] = isMatch[j] ? ref : pickNonMatchGlyph(ref, rng);
-    }
-    for (let pass = 0; pass < 32; pass++) {
-      if (countScoredMatchesLen(seq, N) === matchTarget) break;
-      for (let j = 0; j < scoredN; j++) {
-        const pos = N + j;
-        const ref = seq[pos - N];
-        seq[pos] = isMatch[j] ? ref : pickNonMatchGlyph(ref, rng);
-      }
-    }
-    const allAssigned = seq.every((v) => Number.isInteger(v) && v >= 0 && v < N_GLYPHS);
-    if (
-      countScoredMatchesLen(seq, N) === matchTarget &&
-      allAssigned &&
-      maxConsecutiveSameGlyph(seq) <= MAX_CONSECUTIVE_SAME_GLYPH
-    ) {
-      return seq;
-    }
-  }
-  throw new Error(`Could not build ${N}-back / ${totalTrials} sequence`);
-}
-
-function glyphLogFields(gi) {
-  const g = GLYPHS[gi];
-  return { StimulusName: g.name, StimulusChar: g.ch };
-}
 
 function makeGameLogger() {
   let isPracticePhase = false;
@@ -196,8 +92,7 @@ function makeGameLogger() {
 function simulateCorridor(sim, N, totalTrials, seed, block) {
   const { logger, setPractice } = sim;
   logger.block = block;
-  const seq =
-    totalTrials === TOTAL_TRIALS ? genSeqBlock(N, seed) : genSeqBlockLen(N, seed, totalTrials);
+  const seq = genSeqBlock(N, seed, totalTrials);
   let lastEventTime = 0;
   let respondedCount = 0;
 
@@ -251,9 +146,7 @@ function simulateCorridor(sim, N, totalTrials, seed, block) {
   return { seq, respondedCount, expectedScored };
 }
 
-function isSessionTrialRow(t) {
-  return t.trialType !== "practice" && t.trialType !== "practice_warmup";
-}
+const isSessionTrialRow = (t) => isSessionTrialType(t.trialType);
 
 function hasCompleteBlock(trials, block) {
   const blockRows = trials.filter((t) => t.block === block && isSessionTrialRow(t));
@@ -455,6 +348,46 @@ const audit = auditExportData(trials, {
 }, { strict: true });
 
 ok(audit.ok, `audit export: ${audit.issues.join("; ")}`);
+
+const singleBlockAudit = auditExportData(trials.filter((t) => t.block === 1), {
+  block1_sequenceSeed: "gm-v2-scored-b1",
+}, { strict: true });
+ok(!singleBlockAudit.ok, "strict audit rejects a one-block export");
+
+const wrongBlockOrder = trials.map((row) => ({ ...row, nback: row.block === 2 ? 1 : row.nback }));
+const wrongOrderAudit = auditExportData(wrongBlockOrder, {
+  block1_sequenceSeed: "gm-v2-scored-b1",
+  block2_sequenceSeed: "gm-v2-scored-b2",
+}, { strict: true });
+ok(wrongOrderAudit.issues.some((issue) => issue.includes("one 1-back block and one 3-back block")),
+  "strict audit rejects duplicate N-back levels");
+
+const malformedResponse = trials.map((row) => ({ ...row }));
+malformedResponse.find((row) => row.trialType === "scored").Resp = 1.5;
+const malformedAudit = auditExportData(malformedResponse, {
+  rows_total: malformedResponse.length,
+  paintingsPerBlock: TOTAL_TRIALS,
+  block1_sequenceSeed: "gm-v2-scored-b1",
+  block2_sequenceSeed: "gm-v2-scored-b2",
+}, { strict: true });
+ok(
+  malformedAudit.issues.some((issue) => issue.includes("scored row missing Resp")),
+  "fractional response rejected",
+);
+
+const invalidNback = trials.map((row) => ({ ...row, nback: row.block === 1 ? 2 : row.nback }));
+ok(auditExportData(invalidNback).issues.some((issue) => issue.includes("nback must be 1 or 3")),
+  "unsupported N-back level rejected");
+
+const missingIsMatch = trials.map((row) => ({ ...row }));
+missingIsMatch.find((row) => row.trialType === "scored").isMatch = "";
+ok(auditExportData(missingIsMatch).issues.some((issue) => issue.includes("isMatch")),
+  "missing scored isMatch rejected");
+
+const invalidResponse = trials.map((row) => ({ ...row }));
+invalidResponse.find((row) => row.trialType === "scored").Resp = 3;
+ok(auditExportData(invalidResponse).issues.some((issue) => issue.includes("Resp must be 1 or 2")),
+  "invalid response code rejected outside strict mode");
 
 const timingIssues = auditTimingModel();
 ok(timingIssues.length === 0, `RT/RSI timing: ${timingIssues.join("; ")}`);

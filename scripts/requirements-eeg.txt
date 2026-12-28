@@ -1,9 +1,12 @@
-pylsl>=1.16.2
-websockets>=12.0
-# Optional: compact stim+response events for EEG analysis
-#   pip install openpyxl pyxdf
-#   python3 scripts/compact_eeg_events.py --markers logs/markers.csv --xlsx export.xlsx -o compact.csv
-openpyxl>=3.1.0
-pyxdf>=1.16.0
-matplotlib>=3.8.0
-numpy>=1.21
+# Exact versions on purpose: every participant should run the same code, and Windows
+# Smart App Control can block DLLs from releases that are too new (it did, numpy 2.6.0).
+pylsl==1.18.5
+websockets==17.1
+# Workbook and XDF readers used by the compactor and conversion tools.
+openpyxl==3.1.5
+pyxdf==1.17.5
+matplotlib==3.11.2
+numpy==2.5.3
+scipy==1.18.1
+mne==1.13.2
+PyQt5==5.15.11

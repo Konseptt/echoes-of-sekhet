@@ -116,7 +116,7 @@ Tutorial slides and practice are never exported.
 | Restart block | Drop scored + warmup rows for the current block and replay it |
 | Back to title | Warns if data were not downloaded |
 
-There is no download button in the pause menu. Trial rows are copied to `sessionStorage` during play. If the tab reloads, a recovery banner may offer **DOWNLOAD DATA**. Do not dismiss that banner without saving.
+There is no download button in the pause menu. Trial rows are copied to `sessionStorage` during play. If the tab reloads, use the recovery banner to download the partial data, then restart as a new session. Do not continue the same session because the browser timing clock resets after reload.
 
 ## Data export
 
@@ -173,25 +173,48 @@ module imports can't load over `file://`).
 
 A complete session should pass with **140 rows** and zero pending scored rows under `--strict`.
 
+For synthetic EEG-marker checks, run `python scripts/verify-eeg-contract.py`, and
+`python scripts/test_calibration.py` for the calibration maths, and
+`python scripts/test_regressions.py` for bugs that were fixed before.
+When no participant session is running, `python scripts/smoke-marker-bridge.py`
+also checks the loopback WebSocket, two-digit LSL samples, marker CSV, and
+compacted event output without an EEG amplifier.
+
 Optional local server if `file://` is blocked:
 
 ```bash
 python3 -m http.server 8080
 ```
 
-For the Windows EEG setup, after BrainVision LSL Connector is streaming, one
-command starts the marker bridge, game server, browser, and live EEG viewer:
+## Run an EEG session (Windows, one command per participant)
+
+Install once: [Python 3](https://www.python.org/downloads/), BrainVision LSL Connector for
+actiCHamp (Brain Products), and [LabRecorder](https://github.com/labstreaminglayer/App-LabRecorder/releases)
+unzipped in Downloads. Then download this repo and run, for every participant:
 
 ```powershell
-python scripts\run_experiment.py
+.\run.bat
 ```
 
-The launcher stops if no LSL stream with type `EEG` is visible. LabRecorder
-must still be opened separately, refreshed, and configured to record both the
-EEG stream and `GLYPHMIND_Markers`; the launcher does not start or control
-recording files.
+1. The first run installs the Python packages (needs internet, about a minute).
+2. Type the participant ID (never a name) and session number.
+3. In the Connector: Check Impedances, then **Link**.
+4. Calibration window: fix bad electrodes, do the three short steps, close it.
+5. LabRecorder starts recording by itself. The launcher checks that both the EEG and
+   `GLYPHMIND_Markers` are in the file, then opens the live viewer and the game.
+6. Enter the same participant ID in the game and run the session.
+7. Click **DOWNLOAD DATA** at the end. Recording stops and the EEG opens with named markers.
+
+The recording goes to `Documents\CurrentStudy\sub-<ID>\ses-S00<n>\eeg\`. A repeat gets the next
+run number, nothing is overwritten. `Ctrl+C` ends a session early and still saves the file.
+
+No amplifier? `.\run.bat --simulate` runs everything with fake EEG and saves it as `sub-SIMULATED`.
+Other options: `--participant ID --session N` (skip the questions), `--skip-calibration`,
+`--eeg-name "stream name"` (when several EEG streams are visible), `--labrecorder PATH`.
 
 ## Operator checklist
+
+For the complete one-actiCHamp procedure, follow **[EEG_LabRecorder_Run_Protocol.md](./EEG_LabRecorder_Run_Protocol.md)**.
 
 See **[GLYPHMIND_Game_Run_Protocol.md](./GLYPHMIND_Game_Run_Protocol.md)** for the behavioral run sheet.
 
@@ -207,13 +230,16 @@ Short version (two terminals, after the one-time venv install):
 
 ```bash
 # Terminal 1: marker bridge
-cd /Users/sharm/echoes-of-sekhet
+cd /path/to/echoes-of-sekhet
 source .venv-eeg/bin/activate
-python3 scripts/lsl_marker_bridge.py --log logs/markers.csv
+python3 scripts/lsl_marker_bridge.py --log logs/markers_session01.csv
 
 # Terminal 2: game
 python3 -m http.server 4173 --bind 127.0.0.1
 ```
+
+Choose a new marker-log filename for each session; the bridge refuses to append
+to an existing log.
 
 Then:
 
@@ -223,7 +249,7 @@ Then:
 4. Open `http://127.0.0.1:4173` in Chrome.
 5. Confirm marker status is connected. Start the participant.
 6. Download the Excel file at the end. Stop LabRecorder.
-7. Verify EEG is in the file: `python plot_xdf.py your_recording.xdf` (must list an EEG stream, not markers alone).
+7. Verify EEG is in the file: `python plot_xdf.py your_recording.xdf` (must list an EEG stream, not markers alone). If the XDF contains multiple EEG streams, pass `--eeg-name "exact stream name"` to the plotter or converter. Duplicate candidate marker streams stop conversion so markers from separate runs are not selected arbitrarily.
 
 Photodiode (optional): long flash = stim, double flash = response, on the bottom-right square.
 
@@ -236,7 +262,7 @@ python3 scripts/compact_eeg_events.py \
   -o compact_events.csv
 ```
 
-More amp and photodiode detail: **[ACTICHAMP_EEG_GUIDE.md](./ACTICHAMP_EEG_GUIDE.md)**.
+Photodiode timing and pre-collection validation: **[EEG_LabRecorder_Run_Protocol.md](./EEG_LabRecorder_Run_Protocol.md#photodiode-and-timing)**.
 
 ## Technology
 

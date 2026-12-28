@@ -1,26 +1,8 @@
 #!/usr/bin/env python3
-"""
-Compact GLYPHMIND stim/response markers into one trial-aligned event table for EEG.
+"""Join EEG marker times with behavioral trial data.
 
-Pairs STIM_ONSET / STIM_OBSERVE with the following RESP_MATCH / RESP_NO_MATCH on the
-same (block, trial), then writes a CSV ready for MNE Annotations / EEGLAB epoching.
-
-Sources (any combination that yields markers):
-  --markers   CSV from lsl_marker_bridge.py (--log)
-  --xdf       LabRecorder .xdf (needs: pip install pyxdf)
-  --xlsx      Game export (Events sheet preferred; Trials used for ACC/CRESP)
-
-Photodiode optical codes (one sensor on bottom-right square → trigger channel):
-  stim  = single ~120 ms white pulse
-  resp  = two ~40 ms white pulses separated by ~40 ms black
-
-Example:
-  python3 scripts/compact_eeg_events.py \\
-    --markers logs/markers.csv \\
-    --xlsx Glyphmind_P001_S1.xlsx \\
-    -o compact_events.csv
-
-  python3 scripts/compact_eeg_events.py --xdf session.xdf --xlsx export.xlsx -o compact.csv
+XDF supplies EEG-clock timestamps. The game XLSX Events sheet supplies trial
+metadata, which is joined only after checking event codes and order.
 """
 from __future__ import annotations
 
@@ -30,6 +12,8 @@ import json
 import re
 import sys
 from pathlib import Path
+
+from marker_labels import marker_name
 
 STIM_CODES = {10, 11}
 RESP_CODES = {20, 21}
@@ -44,13 +28,17 @@ def parse_code_label(raw: str) -> tuple[int | None, str]:
     m = MARKER_RE.match(text)
     if m:
         return int(m.group(1)), m.group(2)
-    if text.isdigit():
+    if re.fullmatch(r"[0-9]+", text):
         return int(text), ""
     return None, text
 
 
+def marker_label_for_code(code: int | None) -> str:
+    return "" if code is None else marker_name(code)
+
+
 def parse_marker_fields(raw: str) -> dict:
-    """Parse `10:STIM_ONSET:b1:t12:n3:scored` into structured fields."""
+    """Parse numeric-only markers and legacy annotated marker samples."""
     text = (raw or "").strip()
     m = MARKER_RE.match(text)
     out: dict = {
@@ -64,7 +52,7 @@ def parse_marker_fields(raw: str) -> dict:
     if not m:
         code, label = parse_code_label(text)
         out["code"] = code
-        out["label"] = label
+        out["label"] = label or marker_label_for_code(code)
         return out
     out["code"] = int(m.group(1))
     out["label"] = m.group(2)
@@ -92,12 +80,14 @@ def load_markers_csv(path: Path) -> list[dict]:
                 code_i = int(code) if str(code).strip() != "" else None
             except ValueError:
                 code_i, label = parse_code_label(str(code))
+            if code_i is None:
+                raise ValueError(f"Invalid marker code in CSV row {i + 2}: {code!r}")
             rows.append(
                 {
                     "source": "markers_csv",
                     "idx": i,
                     "code": code_i,
-                    "label": label or "",
+                    "label": label or marker_label_for_code(code_i),
                     "time": row.get("received_iso") or row.get("wall_iso") or "",
                     "perf_ms": _float_or_none(row.get("perf_ms")),
                     "block": _int_or_none(row.get("block")),
@@ -123,14 +113,17 @@ def load_markers_xdf(path: Path) -> list[dict]:
 
     streams, _ = pyxdf.load_xdf(str(path))
     marker_streams = [
-        s
-        for s in streams
-        if s["info"]["type"][0] == "Markers"
-        or "GLYPHMIND" in (s["info"]["name"][0] or "")
+        s for s in streams if s["info"]["name"][0] == "GLYPHMIND_Markers"
     ]
+    if not marker_streams:
+        marker_streams = [s for s in streams if s["info"]["type"][0] == "Markers"]
     if not marker_streams:
         print("No Markers / GLYPHMIND stream found in XDF.", file=sys.stderr)
         raise SystemExit(1)
+
+    if len(marker_streams) > 1:
+        names = ", ".join(s["info"]["name"][0] for s in marker_streams)
+        raise ValueError(f"Multiple candidate marker streams in XDF ({names}); cannot safely combine runs.")
 
     rows: list[dict] = []
     for stream in marker_streams:
@@ -138,17 +131,19 @@ def load_markers_xdf(path: Path) -> list[dict]:
         times = stream["time_stamps"]
         samples = stream["time_series"]
         for i, (t, sample) in enumerate(zip(times, samples)):
-            raw = sample[0] if isinstance(sample, (list, tuple)) else sample
+            raw = xdf_sample_value(sample)
             if isinstance(raw, bytes):
                 raw = raw.decode("utf-8", errors="replace")
             code, label = parse_code_label(str(raw))
             fields = parse_marker_fields(str(raw))
+            if code is None:
+                raise ValueError(f"Invalid marker code in XDF stream {name!r} sample {i + 1}: {raw!r}")
             rows.append(
                 {
                     "source": f"xdf:{name}",
                     "idx": i,
                     "code": fields.get("code", code),
-                    "label": fields.get("label") or label,
+                    "label": fields.get("label") or label or marker_label_for_code(fields.get("code", code)),
                     "time": float(t),
                     "perf_ms": None,
                     "block": fields.get("block"),
@@ -161,6 +156,13 @@ def load_markers_xdf(path: Path) -> list[dict]:
                 }
             )
     return rows
+
+
+def xdf_sample_value(sample):
+    """Unwrap a single-channel sample from Python or NumPy containers."""
+    if isinstance(sample, (list, tuple)) or getattr(sample, "ndim", 0):
+        return sample[0]
+    return sample
 
 
 def _load_workbook(path: Path):
@@ -202,6 +204,9 @@ def load_events_xlsx(path: Path) -> list[dict]:
             {
                 "source": "xlsx_events",
                 "idx": i,
+                "event_index": _int_or_none(cell(row, "eventIndex")),
+                "delivered": _int_or_none(cell(row, "delivered")),
+                "discarded": _int_or_none(cell(row, "discarded")),
                 "code": code_i,
                 "label": str(label),
                 "time": cell(row, "wallIso") or cell(row, "perfMs") or "",
@@ -209,6 +214,7 @@ def load_events_xlsx(path: Path) -> list[dict]:
                 "block": _int_or_none(cell(row, "block")),
                 "trial": _int_or_none(cell(row, "trial")),
                 "nback": _int_or_none(cell(row, "nback")),
+                "trialType": cell(row, "trialType") or "",
                 "pid": cell(row, "pid") or "",
                 "session": cell(row, "session") or "",
                 "raw": "",
@@ -251,6 +257,31 @@ def load_trials_xlsx(path: Path) -> dict[tuple, dict]:
         }
     wb.close()
     return out
+
+
+def align_xdf_markers_to_events(markers: list[dict], events: list[dict]) -> None:
+    """Restore metadata only when XDF and workbook event order agrees."""
+    task_codes = STIM_CODES | RESP_CODES
+    xdf_events = [m for m in markers if m.get("code") in task_codes]
+    workbook_events = [
+        m for m in events
+        if m.get("code") in task_codes and m.get("delivered") != 0
+    ]
+    if len(xdf_events) != len(workbook_events):
+        raise ValueError(
+            f"XDF has {len(xdf_events)} task markers; workbook Events has "
+            f"{len(workbook_events)}. Cannot align metadata safely."
+        )
+    fields = ("label", "block", "trial", "nback", "trialType", "pid", "session", "event_index", "discarded")
+    for index, (xdf, workbook) in enumerate(zip(xdf_events, workbook_events), start=1):
+        if xdf["code"] != workbook["code"]:
+            raise ValueError(
+                f"XDF/workbook marker mismatch at task event {index}: "
+                f"{xdf['code']} != {workbook['code']}"
+            )
+        for field in fields:
+            if workbook.get(field) not in (None, ""):
+                xdf[field] = workbook[field]
 
 
 def _int_or_none(v):
@@ -298,6 +329,8 @@ def enrich_from_raw_json(markers: list[dict]) -> None:
             m["trial"] = _int_or_none(payload.get("trial"))
         if m.get("nback") is None:
             m["nback"] = _int_or_none(payload.get("nback"))
+        if not m.get("trialType"):
+            m["trialType"] = payload.get("trialType", "")
         m["photodiodePattern"] = payload.get("photodiodePattern", "")
         if m.get("perf_ms") is None:
             m["perf_ms"] = _float_or_none(payload.get("perfMs"))
@@ -305,34 +338,39 @@ def enrich_from_raw_json(markers: list[dict]) -> None:
 
 def pair_stim_resp(markers: list[dict]) -> list[dict]:
     """Pair each stim with the next response that shares block+trial when possible."""
-    stims = [m for m in markers if is_stim(m)]
-    resps = [m for m in markers if is_resp(m)]
+    stims = [m for m in markers if is_stim(m) and not m.get("discarded")]
+    resps = [m for m in markers if is_resp(m) and not m.get("discarded")]
     used_resp = set()
     pairs: list[dict] = []
 
-    for s in stims:
+    for si, s in enumerate(stims):
+        next_stim_idx = stims[si + 1]["idx"] if si + 1 < len(stims) else float("inf")
         match = None
-        for ri, r in enumerate(resps):
-            if ri in used_resp:
-                continue
-            same_key = (
-                s.get("block") is not None
-                and r.get("block") is not None
-                and s.get("trial") is not None
-                and r.get("trial") is not None
-                and s["block"] == r["block"]
-                and s["trial"] == r["trial"]
-            )
-            # Observe/warmup stims often have no response - skip pairing by key only.
-            if same_key:
-                match = (ri, r)
-                break
+        if s.get("code") == 10:
+            for ri, r in enumerate(resps):
+                if ri in used_resp or not s["idx"] < r["idx"] < next_stim_idx:
+                    continue
+                same_key = (
+                    s.get("block") is not None
+                    and r.get("block") is not None
+                    and s.get("trial") is not None
+                    and r.get("trial") is not None
+                    and s["block"] == r["block"]
+                    and s["trial"] == r["trial"]
+                )
+                if same_key:
+                    match = (ri, r)
+                    break
         if match is None and s.get("code") == 10:
             # Fallback: next unused response after this stim in stream order.
             for ri, r in enumerate(resps):
                 if ri in used_resp:
                     continue
-                if r["idx"] > s["idx"] and (s.get("block") is None or r.get("block") == s.get("block")):
+                if (
+                    s["idx"] < r["idx"] < next_stim_idx
+                    and (s.get("block") is None or r.get("block") in (None, s.get("block")))
+                    and (s.get("trial") is None or r.get("trial") in (None, s.get("trial")))
+                ):
                     match = (ri, r)
                     break
 
@@ -352,6 +390,7 @@ def pair_stim_resp(markers: list[dict]) -> list[dict]:
                 "block": s.get("block"),
                 "trial": s.get("trial"),
                 "nback": s.get("nback") or (resp.get("nback") if resp else None),
+                "trialType": s.get("trialType") or "",
                 "stim_code": s.get("code"),
                 "stim_label": s.get("label"),
                 "stim_time": s.get("time"),
@@ -375,14 +414,15 @@ def pair_stim_resp(markers: list[dict]) -> list[dict]:
 def join_trials(pairs: list[dict], trials: dict[tuple, dict]) -> None:
     for p in pairs:
         key = (p.get("block"), p.get("trial"))
-        t = trials.get(key)
+        # Practice trials reuse the same block+trial numbers as scored ones but are not in the
+        # Trials sheet. Without this check practice "borrows" scored answers, aka plagiarism.
+        t = None if str(p.get("trialType") or "").startswith("practice") else trials.get(key)
         if not t:
             p["Resp"] = ""
             p["CRESP"] = ""
             p["ACC"] = ""
             p["RT_behavioural"] = ""
             p["RSI"] = ""
-            p["trialType"] = ""
             continue
         p["Resp"] = t.get("Resp", "")
         p["CRESP"] = t.get("CRESP", "")
@@ -425,7 +465,11 @@ def write_csv(path: Path, pairs: list[dict]) -> None:
         w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
         w.writeheader()
         for p in pairs:
-            w.writerow(p)
+            row = dict(p)
+            for key, value in row.items():
+                if isinstance(value, str) and value.startswith(("=", "+", "-", "@")):
+                    row[key] = f"'{value}"
+            w.writerow(row)
 
 
 def main() -> None:
@@ -458,9 +502,6 @@ def main() -> None:
     elif args.markers:
         markers = load_markers_csv(args.markers)
 
-    if args.xlsx and not markers:
-        markers.extend(load_events_xlsx(args.xlsx))
-
     if not markers and args.xlsx:
         markers = load_events_xlsx(args.xlsx)
 
@@ -472,6 +513,11 @@ def main() -> None:
         raise SystemExit(1)
 
     enrich_from_raw_json(markers)
+    if args.xlsx and args.xdf:
+        try:
+            align_xdf_markers_to_events(markers, load_events_xlsx(args.xlsx))
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
     # Stable stream order for fallback pairing
     markers.sort(key=lambda m: (m.get("idx", 0), str(m.get("time", ""))))
 
@@ -481,6 +527,12 @@ def main() -> None:
         trials = load_trials_xlsx(args.xlsx)
         join_trials(pairs, trials)
 
+    inputs = [path for path in (args.markers, args.xdf, args.xlsx) if path]
+    output = args.output.resolve()
+    if any(output == path.resolve() for path in inputs):
+        raise SystemExit("Output path must differ from every input path.")
+    if output.exists():
+        raise SystemExit(f"Output already exists; refusing to overwrite: {output}")
     write_csv(args.output, pairs)
     n_resp = sum(1 for p in pairs if p.get("resp_code") not in ("", None))
     print(
